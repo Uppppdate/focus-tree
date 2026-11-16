@@ -455,10 +455,10 @@ class FocusStorage:
         self._connection.execute(
             """
             UPDATE tree_state
-            SET growth_seconds = MIN(?, growth_seconds + ?)
+            SET growth_seconds = growth_seconds + ?
             WHERE id = 1
             """,
-            (TREE_MATURE_SECONDS, int(seconds)),
+            (int(seconds),),
         )
 
     def tree_growth_seconds(self) -> int:
@@ -489,10 +489,12 @@ class FocusStorage:
                 INSERT INTO tree_collection (collected_at, growth_seconds)
                 VALUES (?, ?)
                 """,
-                (self._now_iso(), growth),
+                (self._now_iso(), TREE_MATURE_SECONDS),
             )
+            # Any extra time after maturity carries into the next tree.
             self._connection.execute(
-                "UPDATE tree_state SET growth_seconds = 0 WHERE id = 1"
+                "UPDATE tree_state SET growth_seconds = ? WHERE id = 1",
+                (max(0, growth - TREE_MATURE_SECONDS),),
             )
             return int(cursor.lastrowid)
 
