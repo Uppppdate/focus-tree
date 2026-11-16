@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import os
 import random
 import sys
@@ -142,8 +143,6 @@ class FocusTreeApp:
         for cx, cy, start_angle, end_angle in corners:
             for step in range(7):
                 angle = (start_angle + (end_angle - start_angle) * step / 6)
-                import math
-
                 points.extend(
                     (
                         int(cx + radius * math.cos(math.radians(angle))),
@@ -239,6 +238,7 @@ class FocusTreeApp:
             bd=0,
         )
         self.goal_bar.pack(fill="x", pady=(10, 9))
+        self.goal_bar.bind("<Configure>", self._draw_goal_progress)
 
         goal_controls = tk.Frame(self.card_content, bg=SURFACE)
         goal_controls.pack(fill="x")
@@ -482,23 +482,23 @@ class FocusTreeApp:
             text=f"Сегодня: {format_short_duration(today_seconds)}"
         )
 
-        def draw_progress(_event: tk.Event | None = None) -> None:
-            width = max(1, self.goal_bar.winfo_width())
-            height = max(1, self.goal_bar.winfo_height())
-            self.goal_bar.delete("progress")
+        self._goal_fill_ratio = min(1.0, today_seconds / goal_seconds)
+        self._draw_goal_progress()
+
+    def _draw_goal_progress(self, _event: tk.Event | None = None) -> None:
+        width = max(1, self.goal_bar.winfo_width())
+        height = max(1, self.goal_bar.winfo_height())
+        self.goal_bar.delete("progress")
+        self.goal_bar.create_rectangle(
+            0, 0, width, height, fill=BAR_BACKGROUND, outline="",
+            tags="progress",
+        )
+        fill_width = width * getattr(self, "_goal_fill_ratio", 0.0)
+        if fill_width > 0:
             self.goal_bar.create_rectangle(
-                0, 0, width, height, fill=BAR_BACKGROUND, outline="",
+                0, 0, fill_width, height, fill=BAR_FILL, outline="",
                 tags="progress",
             )
-            fill_width = width * min(1.0, today_seconds / goal_seconds)
-            if fill_width > 0:
-                self.goal_bar.create_rectangle(
-                    0, 0, fill_width, height, fill=BAR_FILL, outline="",
-                    tags="progress",
-                )
-
-        self.goal_bar.bind("<Configure>", draw_progress)
-        self.goal_bar.after_idle(draw_progress)
 
     def _refresh_view(self) -> None:
         elapsed = self.timer.elapsed_seconds()
