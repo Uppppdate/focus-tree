@@ -865,6 +865,12 @@ class FocusTreeApp:
         else:
             pixels_per_delta = 0.4 if abs(delta) >= 20 else 8.0
         pixel_delta = -delta * pixels_per_delta
+        # Accumulate sub-pixel trackpad deltas instead of rounding them away.
+        pending = getattr(self, "_main_scroll_remainder", 0.0) + pixel_delta
+        pixel_delta = math.trunc(pending)
+        self._main_scroll_remainder = pending - pixel_delta
+        if pixel_delta == 0:
+            return "break"
 
         bounds = self.main_scroll_canvas.bbox("all")
         if bounds is None:
@@ -873,11 +879,14 @@ class FocusTreeApp:
         viewport_height = max(1, self.main_scroll_canvas.winfo_height())
         max_offset = max(0, content_height - viewport_height)
         if max_offset <= 0:
+            self._main_scroll_remainder = 0.0
             return None
 
         current_offset = self.main_scroll_canvas.yview()[0] * content_height
         next_offset = max(0.0, min(max_offset, current_offset + pixel_delta))
         self.main_scroll_canvas.yview_moveto(next_offset / content_height)
+        if next_offset <= 0 or next_offset >= max_offset:
+            self._main_scroll_remainder = 0.0
         return "break"
 
     def _draw_title(self, _event: tk.Event | None = None) -> None:
