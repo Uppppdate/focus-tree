@@ -843,7 +843,7 @@ class FocusTreeApp:
     def _on_main_mousewheel(self, event: tk.Event):
         """Queue smooth scrolling when the pointer is anywhere in the main window."""
         try:
-            if event.widget.winfo_toplevel() is not self.root:
+            if str(event.widget.winfo_toplevel()) != str(self.root):
                 return None
         except tk.TclError:
             return None
