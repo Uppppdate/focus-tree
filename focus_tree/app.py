@@ -1101,7 +1101,7 @@ class FocusTreeApp:
             "Коллекция",
             self.open_tree_collection,
             width=112,
-            height=36,
+            height=30,
             fill=GREEN_SOFT,
             hover_fill="#D7E4D3",
             foreground=TEXT,
@@ -1373,7 +1373,7 @@ class FocusTreeApp:
         buttons.pack(anchor="center")
         self.timer_buttons = buttons
         self.start_button = RoundedButton(
-            buttons, "Начать фокус", self.start_or_resume, width=150, height=42
+            buttons, "Начать фокус", self.start_or_resume, width=150, height=32
         )
         self.start_button.pack(side="left", padx=5)
         self.pause_button = RoundedButton(
@@ -1381,7 +1381,7 @@ class FocusTreeApp:
             "Пауза",
             self.pause,
             width=104,
-            height=34,
+            height=30,
             fill="#78977D",
             hover_fill="#66866C",
         )
@@ -1675,7 +1675,7 @@ class FocusTreeApp:
         week_nav.pack(fill="x", pady=(0, 12))
         self.previous_week_button = RoundedButton(
             week_nav, "‹", lambda: self._change_stats_week(-1),
-            width=42, height=34, fill=GREEN_SOFT, hover_fill="#D7E4D3",
+            width=42, height=30, fill=GREEN_SOFT, hover_fill="#D7E4D3",
             foreground=TEXT, outline=BORDER, font=("Helvetica", 17),
         )
         self.previous_week_button.pack(side="left")
@@ -1686,7 +1686,7 @@ class FocusTreeApp:
         self.stats_week_label.pack(side="left", expand=True)
         self.next_week_button = RoundedButton(
             week_nav, "›", lambda: self._change_stats_week(1),
-            width=42, height=34, fill=GREEN_SOFT, hover_fill="#D7E4D3",
+            width=42, height=30, fill=GREEN_SOFT, hover_fill="#D7E4D3",
             foreground=TEXT, outline=BORDER, font=("Helvetica", 17),
         )
         self.next_week_button.pack(side="right")
@@ -1725,7 +1725,7 @@ class FocusTreeApp:
         )
         self.weekly_goal_entry.pack(side="left", padx=(9, 8))
         self.save_weekly_goal_button = RoundedButton(
-            goal_row, "Сохранить", self.save_weekly_goal, width=106, height=34,
+            goal_row, "Сохранить", self.save_weekly_goal, width=106, height=30,
             fill=GREEN_SOFT, hover_fill="#D7E4D3", foreground=TEXT,
             outline=BORDER, font=("Helvetica", 10),
         )
