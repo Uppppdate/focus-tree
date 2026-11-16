@@ -104,6 +104,18 @@ def format_streak(days: int) -> str:
     return f"{days} {word}"
 
 
+def unpack_touchpad_scroll_deltas(raw_delta: int) -> tuple[int, int]:
+    """Decode Tk 9's packed signed 16-bit (horizontal, vertical) touchpad deltas."""
+    packed = int(raw_delta) & 0xFFFFFFFF
+    delta_x = (packed >> 16) & 0xFFFF
+    delta_y = packed & 0xFFFF
+    if delta_x & 0x8000:
+        delta_x -= 0x10000
+    if delta_y & 0x8000:
+        delta_y -= 0x10000
+    return delta_x, delta_y
+
+
 def rounded_points(x1: float, y1: float, x2: float, y2: float, radius: float) -> list[float]:
     """Create a smooth polygon for a rounded rectangle on a Tk canvas."""
     width, height = max(1.0, x2 - x1), max(1.0, y2 - y1)
@@ -775,6 +787,7 @@ class FocusTreeApp:
         self._shimmer_after_id: str | None = None
         self._main_scroll_target_offset: float | None = None
         self._main_scroll_animation_id: str | None = None
+        self._supports_touchpad_scroll: bool | None = None
         self._stats_window: tk.Toplevel | None = None
         self._collection_window: tk.Toplevel | None = None
         self._displayed_date = date.today()
@@ -910,7 +923,18 @@ class FocusTreeApp:
 
     def _bind_main_scroll_events(self, widget: tk.Widget) -> None:
         """Bind trackpad and wheel events directly to every main-window widget."""
-        for sequence in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+        sequences = ["<MouseWheel>", "<Button-4>", "<Button-5>"]
+        if self._supports_touchpad_scroll is None:
+            try:
+                widget.bind("<TouchpadScroll>", self._on_main_mousewheel, add="+")
+                self._supports_touchpad_scroll = True
+            except tk.TclError:
+                # Tk 8.6 does not know TouchpadScroll; its Aqua backend uses
+                # MouseWheel instead. Tk 9 uses TouchpadScroll for trackpads.
+                self._supports_touchpad_scroll = False
+        elif self._supports_touchpad_scroll:
+            sequences.append("<TouchpadScroll>")
+        for sequence in sequences:
             widget.bind(sequence, self._on_main_mousewheel, add="+")
         for child in widget.winfo_children():
             self._bind_main_scroll_events(child)
@@ -953,16 +977,23 @@ class FocusTreeApp:
         if self._main_scroll_target_offset is None:
             self._main_scroll_target_offset = current_offset
 
+        event_type = getattr(event.type, "name", str(event.type))
         button = getattr(event, "num", None)
-        if button in (4, 5):
+        if event_type == "TouchpadScroll":
+            _delta_x, delta_y = unpack_touchpad_scroll_deltas(event.delta)
+            if delta_y == 0:
+                return "break"
+            # Tk 9 packs a signed 16-bit Y delta into the low half of event.delta.
+            # Positive values follow the device's downward scroll direction.
+            movement = max(-48.0, min(48.0, float(delta_y) * 3.0))
+        elif button in (4, 5):
             movement = -42.0 if button == 4 else 42.0
         else:
             delta = float(getattr(event, "delta", 0) or 0)
             if abs(delta) < 0.001:
                 return "break"
             if sys.platform == "darwin":
-                # Tk/Aqua reports trackpad deltas as small integers; scale them
-                # enough to be perceptible while preserving high-resolution input.
+                # Tk 8.6 Aqua sends MouseWheel; positive means scroll up.
                 movement = -max(-36.0, min(36.0, delta * 12.0))
             else:
                 movement = -max(-72.0, min(72.0, delta * 0.45))
@@ -1023,11 +1054,11 @@ class FocusTreeApp:
         t_center = x + self.title_font.measure("focus ") + t_width / 2
         logo_image = render_branch_artwork(24, 22, 4)
         self._title_tree_photo = ImageTk.PhotoImage(logo_image, master=self.root)
-        # Screenshot measurement: the trunk was ~3.5 px right and ~15 px
-        # above the top of the lowercase t. Align its base to the t stem.
+        # The screenshot shows the trunk ~2 px left and ~7 px below the
+        # upper centre of the t stem. Move right 2 px and up 7 px.
         self.title_canvas.create_image(
-            t_center - 3.5,
-            bbox[1] + 17,
+            t_center - 1.5,
+            bbox[1] + 10,
             image=self._title_tree_photo,
             anchor="s",
         )
