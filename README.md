@@ -83,7 +83,8 @@ focus-tree/
 │   ├── test_storage.py
 │   ├── test_statistics.py
 │   ├── test_timer.py
-│   └── test_tree_growth.py
+│   ├── test_tree_growth.py
+│   └── test_ui_events.py
 ├── .github/workflows/tests.yml
 ├── README.md
 ├── ROADMAP.md
