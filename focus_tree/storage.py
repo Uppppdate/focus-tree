@@ -507,6 +507,16 @@ class FocusStorage:
         return [dict(row) for row in rows]
 
     def daily_focus_seconds(self, focus_date: date | None = None) -> int:
+        selected_date = focus_date or self._now().date()
+        row = self._connection.execute(
+            """
+            SELECT duration_seconds FROM daily_focus_totals
+            WHERE focus_date = ?
+            """,
+            (selected_date.isoformat(),),
+        ).fetchone()
+        return int(row["duration_seconds"]) if row is not None else 0
+
     def completed_focus_seconds(self) -> int:
         row = self._connection.execute(
             "SELECT COALESCE(SUM(duration_seconds), 0) AS total "
