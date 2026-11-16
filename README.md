@@ -60,7 +60,7 @@ python3 -m focus_tree
 ## Тесты
 
 ~~~bash
-python3 -m pip install -r requirements.txt
+python3 -m pip install -r requirements-dev.txt
 python3 -m pytest -q
 ~~~
 
