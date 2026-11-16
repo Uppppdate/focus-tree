@@ -622,8 +622,10 @@ class FocusTreeApp:
         )
 
     def _build_goal_section(self) -> None:
-        heading = tk.Frame(self.card_content, bg=SURFACE)
+        parent = self._section_parent
+        heading = tk.Frame(parent, bg=SURFACE)
         heading.pack(fill="x")
+        self.goal_heading = heading
         self.goal_title_label = tk.Label(
             heading,
             text="ЦЕЛЬ НА СЕГОДНЯ",
@@ -634,7 +636,9 @@ class FocusTreeApp:
         self.goal_title_label.pack(side="left", anchor="center")
 
         goal_controls = tk.Frame(heading, bg=SURFACE)
+        self.goal_controls = goal_controls
         goal_controls.pack(side="right", anchor="center")
+        heading.bind("<Configure>", self._arrange_goal_header)
         today = date.today()
         self.date_label = tk.Label(
             goal_controls,
@@ -670,7 +674,7 @@ class FocusTreeApp:
         self.save_goal_button.pack(side="left")
 
         self.goal_percent_label = tk.Label(
-            self.card_content,
+            parent,
             text="0%",
             bg=SURFACE,
             fg=GREEN,
@@ -680,13 +684,41 @@ class FocusTreeApp:
         self.goal_percent_label.pack(fill="x", pady=(7, 0))
 
         self.goal_bar = tk.Canvas(
-            self.card_content, height=14, bg=SURFACE, highlightthickness=0, bd=0
+            parent, height=14, bg=SURFACE, highlightthickness=0, bd=0
         )
         self.goal_bar.pack(fill="x", pady=(7, 4))
         self.goal_bar.bind("<Configure>", self._draw_goal_progress)
 
+    def _arrange_goal_header(self, event: tk.Event) -> None:
+        if not hasattr(self, "goal_controls"):
+            return
+        if event.width < 520:
+            self.goal_title_label.pack_forget()
+            self.goal_controls.pack_forget()
+            self.goal_title_label.pack(side="top", anchor="w")
+            self.goal_controls.pack(side="top", anchor="w", pady=(6, 0))
+        else:
+            self.goal_title_label.pack_forget()
+            self.goal_controls.pack_forget()
+            self.goal_title_label.pack(side="left", anchor="center")
+            self.goal_controls.pack(side="right", anchor="center")
+
+    def _arrange_timer_buttons(self, event: tk.Event) -> None:
+        if not hasattr(self, "start_button"):
+            return
+        buttons = (self.start_button, self.pause_button, self.finish_button)
+        for button in buttons:
+            button.pack_forget()
+        if event.width < 470:
+            for button in buttons:
+                button.pack(side="top", pady=4)
+        else:
+            for button in buttons:
+                button.pack(side="left", padx=5)
+
     def _build_tree_section(self) -> None:
-        header = tk.Frame(self.card_content, bg=SURFACE)
+        parent = self._section_parent
+        header = tk.Frame(parent, bg=SURFACE)
         header.pack(fill="x", pady=(0, 8))
         tk.Label(
             header,
@@ -705,7 +737,7 @@ class FocusTreeApp:
         self.tree_stage_label.pack(side="right")
 
         self.tree_canvas = tk.Canvas(
-            self.card_content,
+            parent,
             height=134,
             bg=SURFACE,
             highlightthickness=0,
@@ -715,7 +747,7 @@ class FocusTreeApp:
         self.tree_canvas.bind("<Configure>", self._draw_tree)
 
         self.tree_progress_bar = tk.Canvas(
-            self.card_content,
+            parent,
             height=9,
             bg=SURFACE,
             highlightthickness=0,
@@ -723,7 +755,7 @@ class FocusTreeApp:
         )
         self.tree_progress_bar.pack(fill="x", pady=(6, 5))
         self.tree_progress_label = tk.Label(
-            self.card_content,
+            parent,
             text="Рост дерева: 0 мин из 8 ч",
             bg=SURFACE,
             fg=MUTED,
@@ -731,7 +763,7 @@ class FocusTreeApp:
         )
         self.tree_progress_label.pack()
 
-        actions = tk.Frame(self.card_content, bg=SURFACE)
+        actions = tk.Frame(parent, bg=SURFACE)
         actions.pack(pady=(10, 0))
         self.collect_tree_button = RoundedButton(
             actions,
@@ -1017,15 +1049,16 @@ class FocusTreeApp:
         self._collection_window = None
 
     def _build_timer_section(self) -> None:
+        parent = self._section_parent
         tk.Label(
-            self.card_content,
+            parent,
             text="ТЕКУЩАЯ СЕССИЯ",
             bg=SURFACE,
             fg=MUTED,
             font=("Helvetica", 9, "bold"),
         ).pack(pady=(0, 8))
         self.timer_label = tk.Label(
-            self.card_content,
+            parent,
             text="00:00:00",
             bg=SURFACE,
             fg=TEXT,
@@ -1033,7 +1066,7 @@ class FocusTreeApp:
         )
         self.timer_label.pack()
         self.status_label = tk.Label(
-            self.card_content,
+            parent,
             text="Готовы начать?",
             bg=SURFACE,
             fg=MUTED,
@@ -1043,8 +1076,10 @@ class FocusTreeApp:
         )
         self.status_label.pack(pady=(7, 17))
 
-        buttons = tk.Frame(self.card_content, bg=SURFACE)
+        buttons = tk.Frame(parent, bg=SURFACE)
         buttons.pack()
+        self.timer_buttons = buttons
+        buttons.bind("<Configure>", self._arrange_timer_buttons)
         self.start_button = RoundedButton(
             buttons, "Начать фокус", self.start_or_resume, width=150, height=42
         )
@@ -1073,7 +1108,8 @@ class FocusTreeApp:
         self.finish_button.pack(side="left", padx=5)
 
     def _build_totals_section(self) -> None:
-        today_frame = tk.Frame(self.card_content, bg=SURFACE)
+        parent = self._section_parent
+        today_frame = tk.Frame(parent, bg=SURFACE)
         today_frame.pack(fill="x")
         tk.Label(
             today_frame,
@@ -1090,19 +1126,6 @@ class FocusTreeApp:
             font=("Helvetica", 20, "bold"),
         )
         self.today_focus_label.pack(pady=(5, 0))
-
-        self.statistics_button = RoundedButton(
-            self.card_content,
-            "Статистика недели",
-            self.open_statistics,
-            width=190,
-            height=40,
-            fill=GREEN_SOFT,
-            hover_fill="#D7E4D3",
-            foreground=TEXT,
-            outline=BORDER,
-        )
-        self.statistics_button.pack(pady=(18, 0))
 
     def _draw_card(self, event: tk.Event) -> None:
         width = max(1, int(event.width))
