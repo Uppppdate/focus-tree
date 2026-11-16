@@ -296,8 +296,12 @@ def draw_clipped_shimmer(
     scale = 4
     image = Image.new("RGBA", (width * scale, height * scale), (0, 0, 0, 0))
     painter = ImageDraw.Draw(image)
-    top = 2 * scale
-    bottom = max(top + 1, (height - 2) * scale)
+    capsule_height = max(
+        3 * scale,
+        int(round((height - 2 * inset) * scale * 0.62)),
+    )
+    top = (height * scale - capsule_height) // 2
+    bottom = top + capsule_height
     segment_bounds = (
         int(round(x * scale)),
         top,
@@ -326,6 +330,9 @@ def draw_clipped_shimmer(
     )
     mask_draw.rounded_rectangle(mask_bounds, radius=mask_radius, fill=255)
     image.putalpha(ImageChops.multiply(image.getchannel("A"), mask))
+    # The artwork was drawn at 4x resolution: downsample it before Tk places
+    # it in the unscaled Canvas, otherwise only the upper-left quarter is seen.
+    image = image.resize((width, height), Image.Resampling.LANCZOS)
     photo = ImageTk.PhotoImage(image, master=canvas)
     canvas._goal_shimmer_photo = photo
     canvas.create_image(0, 0, anchor="nw", image=photo, tags="shimmer")
@@ -471,11 +478,11 @@ class RoundedButton(tk.Canvas):
         command,
         *,
         width: int = 138,
-        height: int = 40,
+        height: int = 32,
         fill: str = GREEN,
         hover_fill: str = GREEN_HOVER,
         foreground: str = BUTTON_TEXT,
-        font: tuple = ("Helvetica", 11),
+        font: tuple = ("Helvetica", 10),
         outline: str = "",
     ) -> None:
         super().__init__(
@@ -520,7 +527,7 @@ class RoundedButton(tk.Canvas):
         )
         self.create_text(
             width / 2,
-            height / 2,
+            height / 2 - 1,
             text=self.label,
             fill=fg,
             font=self.font_spec,
@@ -557,7 +564,7 @@ class RoundedEntry(tk.Canvas):
         parent: tk.Widget,
         *,
         width: int = 76,
-        height: int = 36,
+        height: int = 30,
         value: str = "",
         justify: str = "center",
     ) -> None:
@@ -590,7 +597,7 @@ class RoundedEntry(tk.Canvas):
             height / 2,
             window=self.entry,
             width=width - 20,
-            height=height - 12,
+            height=max(16, height - 10),
         )
         if value:
             self.entry.insert(0, value)
@@ -682,6 +689,8 @@ class FocusTreeApp:
         self._quote = self._next_quote()
         self._goal_fill_ratio = 0.0
         self._shimmer_active = False
+        self._main_scroll_target_offset: float | None = None
+        self._main_scroll_animation_id: str | None = None
         self._stats_window: tk.Toplevel | None = None
         self._collection_window: tk.Toplevel | None = None
         self._displayed_date = date.today()
@@ -708,11 +717,11 @@ class FocusTreeApp:
         outer = tk.Frame(self.root, bg=BACKGROUND, padx=12, pady=10)
         outer.pack(fill="both", expand=True)
 
-        topbar = tk.Frame(outer, bg=BACKGROUND, height=48)
+        topbar = tk.Frame(outer, bg=BACKGROUND, height=56)
         topbar.pack(fill="x", pady=(0, 6))
         topbar.pack_propagate(False)
         self.title_canvas = tk.Canvas(
-            topbar, height=48, bg=BACKGROUND, highlightthickness=0, bd=0
+            topbar, height=56, bg=BACKGROUND, highlightthickness=0, bd=0
         )
         self.title_canvas.place(x=0, y=0, relwidth=1, relheight=1)
         self.title_font = tkfont.Font(
@@ -724,7 +733,7 @@ class FocusTreeApp:
             "Статистика",
             self.open_statistics,
             width=112,
-            height=36,
+            height=32,
             fill=GREEN_SOFT,
             hover_fill="#D7E4D3",
             foreground=TEXT,
@@ -799,17 +808,11 @@ class FocusTreeApp:
             ("tree", self._build_tree_section),
         ):
             self._create_section(name, builder)
-        self._main_scroll_bindtag = f"FocusTreeMainScroll{id(self)}"
-        self.root.bind_class(
-            self._main_scroll_bindtag, "<MouseWheel>", self._on_main_mousewheel
-        )
-        self.root.bind_class(
-            self._main_scroll_bindtag, "<Button-4>", self._on_main_mousewheel
-        )
-        self.root.bind_class(
-            self._main_scroll_bindtag, "<Button-5>", self._on_main_mousewheel
-        )
-        self._attach_main_scroll_bindtag(outer)
+        # Bind to Tk's global "all" tag so every child widget, including
+        # widgets created later, can scroll the main window under the pointer.
+        self.root.bind_all("<MouseWheel>", self._on_main_mousewheel, add="+")
+        self.root.bind_all("<Button-4>", self._on_main_mousewheel, add="+")
+        self.root.bind_all("<Button-5>", self._on_main_mousewheel, add="+")
         self._update_card_height()
         self.root.after_idle(self._update_main_scrollregion)
 
@@ -823,16 +826,89 @@ class FocusTreeApp:
                 fill="x", pady=(14, 12)
             )
 
-    def _attach_main_scroll_bindtag(self, widget: tk.Widget) -> None:
-        """Put a dedicated scroll binding before each main-window widget's class tags."""
-        tags = widget.bindtags()
-        if self._main_scroll_bindtag not in tags:
-            widget.bindtags((self._main_scroll_bindtag, *tags))
-        for child in widget.winfo_children():
-            self._attach_main_scroll_bindtag(child)
-
     def main_scroll_canvas_yview(self, *args) -> None:
         self.main_scroll_canvas.yview(*args)
+
+    def _update_main_scrollregion(self, _event: tk.Event | None = None) -> None:
+        if hasattr(self, "main_scroll_canvas"):
+            self.main_scroll_canvas.configure(
+                scrollregion=self.main_scroll_canvas.bbox("all")
+            )
+
+    def _resize_main_scroll_content(self, event: tk.Event) -> None:
+        self.main_scroll_canvas.itemconfigure(
+            self.main_content_window, width=event.width
+        )
+
+    def _on_main_mousewheel(self, event: tk.Event):
+        """Queue smooth scrolling when the pointer is anywhere in the main window."""
+        try:
+            if event.widget.winfo_toplevel() is not self.root:
+                return None
+        except tk.TclError:
+            return None
+
+        bounds = self.main_scroll_canvas.bbox("all")
+        if bounds is None:
+            return None
+        content_height = max(1, bounds[3] - bounds[1])
+        viewport_height = max(1, self.main_scroll_canvas.winfo_height())
+        max_offset = max(0.0, content_height - viewport_height)
+        if max_offset <= 0:
+            self._main_scroll_target_offset = 0.0
+            return "break"
+
+        current_offset = self.main_scroll_canvas.yview()[0] * content_height
+        if self._main_scroll_target_offset is None:
+            self._main_scroll_target_offset = current_offset
+
+        button = getattr(event, "num", None)
+        if button in (4, 5):
+            movement = -48.0 if button == 4 else 48.0
+        else:
+            delta = float(getattr(event, "delta", 0) or 0)
+            if abs(delta) < 0.001:
+                return "break"
+            # Keep two-finger trackpad movement gentle. The animation below
+            # eases it over several frames instead of jumping the viewport.
+            multiplier = 2.2 if sys.platform == "darwin" else 0.45
+            movement = -delta * multiplier
+
+        self._main_scroll_target_offset = max(
+            0.0,
+            min(max_offset, self._main_scroll_target_offset + movement),
+        )
+        if self._main_scroll_animation_id is None:
+            self._main_scroll_animation_id = self.root.after(
+                16, self._animate_main_scroll
+            )
+        return "break"
+
+    def _animate_main_scroll(self) -> None:
+        self._main_scroll_animation_id = None
+        if not self.root.winfo_exists():
+            return
+        bounds = self.main_scroll_canvas.bbox("all")
+        if bounds is None:
+            return
+        content_height = max(1, bounds[3] - bounds[1])
+        viewport_height = max(1, self.main_scroll_canvas.winfo_height())
+        max_offset = max(0.0, content_height - viewport_height)
+        target = max(
+            0.0,
+            min(max_offset, self._main_scroll_target_offset or 0.0),
+        )
+        current = self.main_scroll_canvas.yview()[0] * content_height
+        distance = target - current
+        if abs(distance) < 0.65:
+            self.main_scroll_canvas.yview_moveto(target / content_height)
+            self._main_scroll_target_offset = target
+            return
+        next_offset = current + distance * 0.28
+        self.main_scroll_canvas.yview_moveto(next_offset / content_height)
+        self._main_scroll_animation_id = self.root.after(
+            16, self._animate_main_scroll
+        )
 
     def _update_main_scrollregion(self, _event: tk.Event | None = None) -> None:
         if hasattr(self, "main_scroll_canvas"):
@@ -895,7 +971,7 @@ class FocusTreeApp:
         height = max(1, self.title_canvas.winfo_height())
         title_id = self.title_canvas.create_text(
             width / 2,
-            height / 2 + 1,
+            height / 2 + 6,
             text="focus tree",
             fill=TEXT,
             font=self.title_font,
@@ -906,17 +982,14 @@ class FocusTreeApp:
             return
         x = width / 2 - self.title_font.measure("focus tree") / 2
         t_width = self.title_font.measure("t")
-        t_height = self.title_font.metrics("ascent") * 0.8
-        t_center = (
-            x
-            + self.title_font.measure("focus ")
-            + self.title_font.measure("t") * 0.55
-        )
+        t_center = x + self.title_font.measure("focus ") + t_width / 2
         logo_image = render_branch_artwork(24, 22, 4)
         self._title_tree_photo = ImageTk.PhotoImage(logo_image, master=self.root)
+        # The bottom of the tree meets the top of the lowercase "t".
+        # Keep the wordmark and tree inside the taller title strip.
         self.title_canvas.create_image(
-            t_center - t_width / 2,
-            bbox[1] + 20 - t_height / 2,
+            t_center,
+            bbox[1] + 2,
             image=self._title_tree_photo,
             anchor="s",
         )
@@ -1363,7 +1436,7 @@ class FocusTreeApp:
             "Пауза",
             self.pause,
             width=104,
-            height=42,
+            height=34,
             fill="#78977D",
             hover_fill="#66866C",
         )
@@ -1756,7 +1829,7 @@ class FocusTreeApp:
             "Очистить",
             self.clear_total_focus,
             width=88,
-            height=28,
+            height=24,
             fill="#F0F3ED",
             hover_fill="#E7EDE3",
             foreground=MUTED,
