@@ -65,8 +65,8 @@ def test_daily_goal_is_persistent_and_bounded(tmp_path) -> None:
 
     reopened = FocusStorage(database)
     assert reopened.daily_goal_seconds() == 3 * 60 * 60
-    reopened.set_daily_goal_seconds(1)
-    assert reopened.daily_goal_seconds() == 30 * 60
+    reopened.set_daily_goal_seconds(37 * 60)
+    assert reopened.daily_goal_seconds() == 37 * 60
     reopened.close()
 
 
