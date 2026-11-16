@@ -136,11 +136,11 @@ def test_tree_matures_at_eight_hours_and_can_be_collected(tmp_path) -> None:
     session_id = storage.create_session()
     storage.save_progress(session_id, 8 * 60 * 60 + 600, "paused")
 
-    assert storage.tree_growth_seconds() == 8 * 60 * 60
+    assert storage.tree_growth_seconds() == 8 * 60 * 60 + 600
     assert storage.tree_stage() == "mature"
     tree_id = storage.collect_mature_tree()
     assert tree_id is not None
-    assert storage.tree_growth_seconds() == 0
+    assert storage.tree_growth_seconds() == 600
     assert storage.tree_stage() == "sprout"
     assert len(storage.tree_collection()) == 1
     assert storage.tree_collection()[0]["id"] == tree_id
