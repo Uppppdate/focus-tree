@@ -319,7 +319,7 @@ class FocusTreeApp:
         self._refresh_view()
         self._tick()
         self._schedule_checkpoint()
-        self._schedule_subtle_animation()
+        self.root.after(18000, self._schedule_subtle_animation)
 
     def _next_quote(self) -> tuple[str, str]:
         previous = self.storage.get_setting("last_quote_index", "")
@@ -726,6 +726,7 @@ class FocusTreeApp:
         width = max(1, self.goal_bar.winfo_width())
         height = max(1, self.goal_bar.winfo_height())
         self.goal_bar.delete("progress")
+        self.goal_bar.delete("shimmer")
         draw_pill(self.goal_bar, 0, 0, width, height, BAR_BACKGROUND, "progress")
         fill_width = width * getattr(self, "_goal_fill_ratio", 0.0)
         if fill_width > 0:
@@ -862,9 +863,26 @@ class FocusTreeApp:
         )
         self.next_week_button.pack(side="right")
 
-        panel = tk.Frame(outer, bg=SURFACE, padx=18, pady=16, highlightthickness=1,
-                         highlightbackground=BORDER)
-        panel.pack(fill="both", expand=True)
+        panel_shell = tk.Canvas(
+            outer, height=590, bg=BACKGROUND, highlightthickness=0, bd=0
+        )
+        panel_shell.pack(fill="both", expand=True)
+        panel = tk.Frame(panel_shell, bg=SURFACE, padx=18, pady=16)
+        panel_window = panel_shell.create_window(
+            14, 14, anchor="nw", window=panel
+        )
+
+        def draw_panel(event: tk.Event) -> None:
+            panel_shell.delete("panel_background")
+            panel_shell.create_polygon(
+                rounded_points(1, 1, event.width - 1, event.height - 1, 22),
+                smooth=True, splinesteps=22, fill=SURFACE, outline=BORDER,
+                width=1, tags="panel_background",
+            )
+            panel_shell.tag_lower("panel_background")
+            panel_shell.itemconfigure(panel_window, width=max(1, event.width - 28))
+
+        panel_shell.bind("<Configure>", draw_panel)
 
         goal_row = tk.Frame(panel, bg=SURFACE)
         goal_row.pack(fill="x")
@@ -1052,6 +1070,11 @@ class FocusTreeApp:
         canvas.delete("all")
         width = max(1, canvas.winfo_width())
         height = max(1, canvas.winfo_height())
+        canvas.create_polygon(
+            rounded_points(1, 1, width - 1, height - 1, 12),
+            smooth=True, splinesteps=18, fill="#FBFCF9", outline=BORDER,
+            width=1, tags="chart_background",
+        )
         days = self.storage.weekly_stats(self.stats_week_start)
         max_value = max(
             [int(d["goal_seconds"]) for d in days]
