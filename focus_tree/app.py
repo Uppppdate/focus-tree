@@ -897,13 +897,13 @@ class FocusTreeApp:
             return
         x = width / 2 - self.title_font.measure("focus tree") / 2
         t_width = self.title_font.measure("t")
-        t_height = self.title_font.metrics("linespace")
+        t_height = self.title_font.metrics("ascent") * 0.8
         t_center = (
             x
             + self.title_font.measure("focus ")
             + self.title_font.measure("t") * 0.55
         )
-        logo_image = render_branch_artwork(30, 28, 4)
+        logo_image = render_branch_artwork(24, 22, 4)
         self._title_tree_photo = ImageTk.PhotoImage(logo_image, master=self.root)
         self.title_canvas.create_image(
             t_center - t_width / 2,
