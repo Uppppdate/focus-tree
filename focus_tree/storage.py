@@ -122,11 +122,31 @@ class FocusStorage:
                 CREATE TABLE IF NOT EXISTS tree_collection (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     collected_at TEXT NOT NULL,
-                    growth_seconds INTEGER NOT NULL
+                    growth_seconds INTEGER NOT NULL,
+                    name TEXT NOT NULL DEFAULT ''
                 )
                 """
             )
-            self._connection.execute("PRAGMA user_version = 4")
+            collection_columns = {
+                row["name"]
+                for row in self._connection.execute(
+                    "PRAGMA table_info(tree_collection)"
+                ).fetchall()
+            }
+            if "name" not in collection_columns:
+                self._connection.execute(
+                    "ALTER TABLE tree_collection "
+                    "ADD COLUMN name TEXT NOT NULL DEFAULT ''"
+                )
+            with self._connection:
+                self._connection.execute(
+                    """
+                    UPDATE tree_collection
+                    SET name = 'Дерево №' || id
+                    WHERE TRIM(COALESCE(name, '')) = ''
+                    """
+                )
+                self._connection.execute("PRAGMA user_version = 5")
 
     def _get_setting(self, key: str, default: str | None = None) -> str | None:
         row = self._connection.execute(
@@ -475,8 +495,9 @@ class FocusStorage:
             return "young"
         return "sprout"
 
-    def collect_mature_tree(self) -> int | None:
-        """Collect an adult tree and reset progress for the next one."""
+    def collect_mature_tree(self, name: str = "Моё дерево") -> int | None:
+        """Collect an adult tree under its chosen name and reset its progress."""
+        clean_name = " ".join(str(name).split())[:40] or "Моё дерево"
         with self._connection:
             row = self._connection.execute(
                 "SELECT growth_seconds FROM tree_state WHERE id = 1"
@@ -486,10 +507,10 @@ class FocusStorage:
                 return None
             cursor = self._connection.execute(
                 """
-                INSERT INTO tree_collection (collected_at, growth_seconds)
-                VALUES (?, ?)
+                INSERT INTO tree_collection (collected_at, growth_seconds, name)
+                VALUES (?, ?, ?)
                 """,
-                (self._now_iso(), TREE_MATURE_SECONDS),
+                (self._now_iso(), TREE_MATURE_SECONDS, clean_name),
             )
             # Any extra time after maturity carries into the next tree.
             self._connection.execute(
@@ -501,7 +522,7 @@ class FocusStorage:
     def tree_collection(self) -> list[dict[str, object]]:
         rows = self._connection.execute(
             """
-            SELECT id, collected_at, growth_seconds
+            SELECT id, collected_at, growth_seconds, name
             FROM tree_collection
             ORDER BY id DESC
             """
