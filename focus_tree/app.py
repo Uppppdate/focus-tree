@@ -910,61 +910,6 @@ class FocusTreeApp:
             16, self._animate_main_scroll
         )
 
-    def _update_main_scrollregion(self, _event: tk.Event | None = None) -> None:
-        if hasattr(self, "main_scroll_canvas"):
-            self.main_scroll_canvas.configure(
-                scrollregion=self.main_scroll_canvas.bbox("all")
-            )
-
-    def _resize_main_scroll_content(self, event: tk.Event) -> None:
-        self.main_scroll_canvas.itemconfigure(
-            self.main_content_window, width=event.width
-        )
-
-    def _on_main_mousewheel(self, event: tk.Event):
-        """Scroll the main canvas for trackpad and mouse-wheel events."""
-        if not hasattr(self, "main_scroll_canvas"):
-            return None
-        button = getattr(event, "num", None)
-        if button in (4, 5):
-            direction = -1 if button == 4 else 1
-            self.main_scroll_canvas.yview_scroll(direction * 2, "units")
-            return "break"
-
-        delta = float(getattr(event, "delta", 0) or 0)
-        if abs(delta) < 0.001:
-            return "break"
-
-        # Aqua trackpads send many small deltas; preserve their fine movement.
-        if sys.platform == "darwin":
-            pixels_per_delta = 10.0 if abs(delta) <= 4 else 0.8
-        else:
-            pixels_per_delta = 0.4 if abs(delta) >= 20 else 8.0
-        pixel_delta = -delta * pixels_per_delta
-        # Accumulate sub-pixel trackpad deltas instead of rounding them away.
-        pending = getattr(self, "_main_scroll_remainder", 0.0) + pixel_delta
-        pixel_delta = math.trunc(pending)
-        self._main_scroll_remainder = pending - pixel_delta
-        if pixel_delta == 0:
-            return "break"
-
-        bounds = self.main_scroll_canvas.bbox("all")
-        if bounds is None:
-            return None
-        content_height = max(1, bounds[3] - bounds[1])
-        viewport_height = max(1, self.main_scroll_canvas.winfo_height())
-        max_offset = max(0, content_height - viewport_height)
-        if max_offset <= 0:
-            self._main_scroll_remainder = 0.0
-            return None
-
-        current_offset = self.main_scroll_canvas.yview()[0] * content_height
-        next_offset = max(0.0, min(max_offset, current_offset + pixel_delta))
-        self.main_scroll_canvas.yview_moveto(next_offset / content_height)
-        if next_offset <= 0 or next_offset >= max_offset:
-            self._main_scroll_remainder = 0.0
-        return "break"
-
     def _draw_title(self, _event: tk.Event | None = None) -> None:
         self.title_canvas.delete("all")
         width = max(1, self.title_canvas.winfo_width())
