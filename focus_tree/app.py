@@ -343,8 +343,8 @@ class FocusTreeApp:
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
         self.root.title("Focus Tree")
-        self.root.geometry("700x980")
-        self.root.minsize(620, 880)
+        self.root.geometry("520x700")
+        self.root.minsize(380, 420)
         self.root.resizable(True, True)
         self.root.configure(bg=BACKGROUND)
 
@@ -388,54 +388,194 @@ class FocusTreeApp:
         return QUOTES[selected]
 
     def _build_interface(self) -> None:
-        outer = tk.Frame(self.root, bg=BACKGROUND, padx=26, pady=18)
+        outer = tk.Frame(self.root, bg=BACKGROUND, padx=12, pady=10)
         outer.pack(fill="both", expand=True)
 
+        # Sticky header: statistics remain available even in a compact window.
+        topbar = tk.Frame(outer, bg=BACKGROUND)
+        topbar.pack(fill="x", pady=(0, 6))
         self.title_canvas = tk.Canvas(
-            outer, height=54, bg=BACKGROUND, highlightthickness=0, bd=0
+            topbar, height=48, bg=BACKGROUND, highlightthickness=0, bd=0
         )
-        self.title_canvas.pack(fill="x", pady=(0, 8))
-        self.title_font = tkfont.Font(root=self.root, family="Helvetica", size=24, weight="bold")
+        self.title_canvas.pack(side="left", fill="x", expand=True)
+        self.title_font = tkfont.Font(
+            root=self.root, family="Helvetica", size=22, weight="bold"
+        )
         self.title_canvas.bind("<Configure>", self._draw_title)
+        self.statistics_button = RoundedButton(
+            topbar,
+            "Статистика",
+            self.open_statistics,
+            width=112,
+            height=36,
+            fill=GREEN_SOFT,
+            hover_fill="#D7E4D3",
+            foreground=TEXT,
+            outline=BORDER,
+            font=("Helvetica", 10),
+        )
+        self.statistics_button.pack(side="right", padx=(8, 0))
+
+        # Scrollable main surface; the scrollbar is always visible.
+        scroll_shell = tk.Frame(outer, bg=BACKGROUND)
+        scroll_shell.pack(fill="both", expand=True)
+        self.main_scrollbar = tk.Scrollbar(
+            scroll_shell, orient="vertical", command=self.main_scroll_canvas_yview
+        )
+        self.main_scrollbar.pack(side="right", fill="y")
+        self.main_scroll_canvas = tk.Canvas(
+            scroll_shell,
+            bg=BACKGROUND,
+            highlightthickness=0,
+            bd=0,
+            yscrollcommand=self.main_scrollbar.set,
+        )
+        self.main_scroll_canvas.pack(side="left", fill="both", expand=True)
+        self.main_content = tk.Frame(self.main_scroll_canvas, bg=BACKGROUND)
+        self.main_content_window = self.main_scroll_canvas.create_window(
+            0, 0, anchor="nw", window=self.main_content
+        )
+        self.main_content.bind("<Configure>", self._update_main_scrollregion)
+        self.main_scroll_canvas.bind("<Configure>", self._resize_main_scroll_content)
+        self.main_scroll_canvas.bind_all("<MouseWheel>", self._on_main_mousewheel)
+        self.main_scroll_canvas.bind_all("<Button-4>", self._on_main_mousewheel)
+        self.main_scroll_canvas.bind_all("<Button-5>", self._on_main_mousewheel)
 
         quote_text, quote_author = self._quote
         self.quote_label = tk.Label(
-            outer,
+            self.main_content,
             text=f"«  {quote_text}  »",
             bg=BACKGROUND,
             fg=TEXT,
             font=("Helvetica", 11, "italic"),
             justify="center",
-            wraplength=550,
-            padx=24,
+            wraplength=500,
+            padx=16,
         )
-        self.quote_label.pack(fill="x")
+        self.quote_label.pack(fill="x", pady=(4, 0))
         tk.Label(
-            outer,
+            self.main_content,
             text=f"— {quote_author}",
             bg=BACKGROUND,
             fg=MUTED,
             font=("Helvetica", 9),
-        ).pack(pady=(3, 15))
+        ).pack(pady=(3, 10))
 
         self.card_canvas = tk.Canvas(
-            outer, height=650, bg=BACKGROUND, highlightthickness=0, bd=0
+            self.main_content, height=650, bg=BACKGROUND,
+            highlightthickness=0, bd=0
         )
-        self.card_canvas.pack(fill="both", expand=True)
-        self.card_content = tk.Frame(self.card_canvas, bg=SURFACE, padx=24, pady=22)
+        self.card_canvas.pack(fill="x")
+        self.card_content = tk.Frame(
+            self.card_canvas, bg=SURFACE, padx=16, pady=16
+        )
         self.card_window = self.card_canvas.create_window(
             16, 16, anchor="nw", window=self.card_content
         )
         self.card_canvas.bind("<Configure>", self._draw_card)
 
-        self._build_goal_section()
-        tk.Frame(self.card_content, bg=BORDER, height=1).pack(fill="x", pady=16)
-        self._build_tree_section()
-        tk.Frame(self.card_content, bg=BORDER, height=1).pack(fill="x", pady=16)
-        self._build_timer_section()
-        tk.Frame(self.card_content, bg=BORDER, height=1).pack(fill="x", pady=18)
-        self._build_totals_section()
+        self.sections_container = tk.Frame(self.card_content, bg=SURFACE)
+        self.sections_container.pack(fill="x", expand=True)
+        self._section_order = self._load_section_order()
+        self._section_frames: dict[str, tk.Frame] = {}
+        self._section_handles: dict[str, tk.Label] = {}
+        builders = {
+            "goal": self._build_goal_section,
+            "tree": self._build_tree_section,
+            "timer": self._build_timer_section,
+            "today": self._build_totals_section,
+        }
+        for name in self._section_order:
+            self._create_reorderable_section(name, builders[name])
         self._update_card_height()
+        self.root.after_idle(self._update_main_scrollregion)
+
+    def main_scroll_canvas_yview(self, *args) -> None:
+        self.main_scroll_canvas.yview(*args)
+
+    def _update_main_scrollregion(self, _event: tk.Event | None = None) -> None:
+        if hasattr(self, "main_scroll_canvas"):
+            self.main_scroll_canvas.configure(
+                scrollregion=self.main_scroll_canvas.bbox("all")
+            )
+
+    def _resize_main_scroll_content(self, event: tk.Event) -> None:
+        self.main_scroll_canvas.itemconfigure(
+            self.main_content_window, width=event.width
+        )
+
+    def _on_main_mousewheel(self, event: tk.Event) -> None:
+        if event.num == 4:
+            delta = -1
+        elif event.num == 5:
+            delta = 1
+        else:
+            delta = -1 if event.delta > 0 else 1
+        self.main_scroll_canvas.yview_scroll(delta, "units")
+
+    def _load_section_order(self) -> list[str]:
+        default_order = ["goal", "tree", "timer", "today"]
+        saved = self.storage.get_setting("main_section_order", "")
+        try:
+            order = [item for item in saved.split(",") if item]
+        except AttributeError:
+            order = []
+        if len(order) != len(default_order) or set(order) != set(default_order):
+            return default_order
+        return order
+
+    def _create_reorderable_section(self, name: str, builder) -> None:
+        section = tk.Frame(self.sections_container, bg=SURFACE)
+        self._section_frames[name] = section
+        section.pack(fill="x")
+
+        grip_row = tk.Frame(section, bg=SURFACE, height=15)
+        grip_row.pack(fill="x")
+        grip = tk.Label(
+            grip_row,
+            text="↕",
+            bg=SURFACE,
+            fg="#A0AE9E",
+            font=("Helvetica", 11, "bold"),
+            cursor="fleur",
+        )
+        grip.pack(side="right", padx=(0, 2))
+        grip.bind("<ButtonPress-1>", lambda event, key=name: self._begin_section_drag(key, event))
+        grip.bind("<ButtonRelease-1>", lambda event, key=name: self._finish_section_drag(key, event))
+        self._section_handles[name] = grip
+
+        self._section_parent = section
+        builder()
+        tk.Frame(section, bg=BORDER, height=1).pack(fill="x", pady=(14, 12))
+
+    def _begin_section_drag(self, name: str, _event: tk.Event) -> None:
+        self._dragging_section = name
+        self._section_handles[name].configure(fg=GREEN)
+        return None
+
+    def _finish_section_drag(self, name: str, _event: tk.Event) -> None:
+        if getattr(self, "_dragging_section", None) != name:
+            return
+        self._section_handles[name].configure(fg="#A0AE9E")
+        pointer_y = self.root.winfo_pointery()
+        remaining = [key for key in self._section_order if key != name]
+        insert_at = len(remaining)
+        for index, key in enumerate(remaining):
+            frame = self._section_frames[key]
+            midpoint = frame.winfo_rooty() + max(1, frame.winfo_height()) / 2
+            if pointer_y < midpoint:
+                insert_at = index
+                break
+        remaining.insert(insert_at, name)
+        self._section_order = remaining
+        self.storage.set_setting("main_section_order", ",".join(remaining))
+        for key in self._section_order:
+            self._section_frames[key].pack_forget()
+            self._section_frames[key].pack(fill="x")
+        self._dragging_section = None
+        self.root.after_idle(self._update_card_height)
+        self.root.after_idle(self._update_main_scrollregion)
+        return None
 
     def _draw_title(self, _event: tk.Event | None = None) -> None:
         self.title_canvas.delete("all")
