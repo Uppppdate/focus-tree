@@ -542,7 +542,7 @@ class FocusTreeApp:
         grip_row.pack(fill="x")
         grip = tk.Label(
             grip_row,
-            text="↕",
+            text="↕  Переместить",
             bg=SURFACE,
             fg="#A0AE9E",
             font=("Helvetica", 11, "bold"),
@@ -717,13 +717,13 @@ class FocusTreeApp:
     def _arrange_timer_buttons(self, event: tk.Event) -> None:
         if not hasattr(self, "start_button"):
             return
-        buttons = (self.start_button, self.pause_button, self.finish_button)
-        for button in buttons:
-            button.pack_forget()
         mode = "stacked" if event.width < 470 else "inline"
         if getattr(self, "_timer_button_mode", None) == mode:
             return
         self._timer_button_mode = mode
+        buttons = (self.start_button, self.pause_button, self.finish_button)
+        for button in buttons:
+            button.pack_forget()
         if mode == "stacked":
             for button in buttons:
                 button.pack(side="top", pady=4)
