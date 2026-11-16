@@ -11,9 +11,9 @@ import tkinter as tk
 import tkinter.font as tkfont
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from tkinter import messagebox
+from tkinter import messagebox, simpledialog
 
-from PIL import Image, ImageDraw, ImageTk
+from PIL import Image, ImageChops, ImageDraw, ImageTk
 
 from focus_tree.storage import FocusStorage
 from focus_tree.tree import tree_split_depth
@@ -229,6 +229,238 @@ def render_branch_artwork(
     )
     return image.resize((width, height), Image.Resampling.LANCZOS)
 
+
+def draw_rounded_rectangle(
+    canvas: tk.Canvas,
+    x1: float,
+    y1: float,
+    x2: float,
+    y2: float,
+    fill: str,
+    tags: str = "shape",
+    *,
+    radius: float = 16,
+    outline: str | None = None,
+    outline_width: float = 0,
+) -> None:
+    """Draw a true rounded rectangle, keeping its corners on the panel edges."""
+    width = int(round(x2 - x1))
+    height = int(round(y2 - y1))
+    if width < 1 or height < 1:
+        return
+    scale = 4
+    image = Image.new("RGBA", (width * scale, height * scale), (0, 0, 0, 0))
+    painter = ImageDraw.Draw(image)
+    inset = max(0, int(round(outline_width * scale / 2)))
+    bounds = (
+        inset,
+        inset,
+        max(inset, width * scale - 1 - inset),
+        max(inset, height * scale - 1 - inset),
+    )
+    corner_radius = max(
+        1,
+        min(
+            int(round(radius * scale)),
+            (width * scale) // 2,
+            (height * scale) // 2,
+        ),
+    )
+    painter.rounded_rectangle(
+        bounds,
+        radius=corner_radius,
+        fill=fill,
+        outline=outline if outline_width > 0 else None,
+        width=max(1, int(round(outline_width * scale))) if outline_width > 0 else 1,
+    )
+    image = image.resize((width, height), Image.Resampling.LANCZOS)
+    photo = ImageTk.PhotoImage(image, master=canvas)
+    if not hasattr(canvas, "_pill_images"):
+        canvas._pill_images = []
+    canvas._pill_images.append(photo)
+    canvas.create_image(x1, y1, anchor="nw", image=photo, tags=tags)
+
+
+def draw_clipped_shimmer(
+    canvas: tk.Canvas,
+    x: float,
+    segment_width: float,
+    clip_right: float,
+    *,
+    color: str = "#ADC7AA",
+    inset: float = 1,
+) -> None:
+    """Draw a moving capsule clipped to the rounded filled portion of a bar."""
+    width = max(1, canvas.winfo_width())
+    height = max(1, canvas.winfo_height())
+    scale = 4
+    image = Image.new("RGBA", (width * scale, height * scale), (0, 0, 0, 0))
+    painter = ImageDraw.Draw(image)
+    top = 2 * scale
+    bottom = max(top + 1, (height - 2) * scale)
+    segment_bounds = (
+        int(round(x * scale)),
+        top,
+        int(round((x + segment_width) * scale)),
+        bottom,
+    )
+    painter.rounded_rectangle(
+        segment_bounds,
+        radius=max(1, (bottom - top) // 2),
+        fill=color,
+    )
+
+    mask = Image.new("L", image.size, 0)
+    mask_draw = ImageDraw.Draw(mask)
+    left_edge = int(round(inset * scale))
+    right_edge = max(left_edge + 1, int(round(clip_right * scale)))
+    mask_bounds = (
+        left_edge,
+        int(round(inset * scale)),
+        min(width * scale - 1, right_edge),
+        max(left_edge + 1, (height - inset) * scale),
+    )
+    mask_radius = max(
+        1,
+        min((height - 2 * inset) * scale // 2, (right_edge - left_edge) // 2),
+    )
+    mask_draw.rounded_rectangle(mask_bounds, radius=mask_radius, fill=255)
+    image.putalpha(ImageChops.multiply(image.getchannel("A"), mask))
+    photo = ImageTk.PhotoImage(image, master=canvas)
+    canvas._goal_shimmer_photo = photo
+    canvas.create_image(0, 0, anchor="nw", image=photo, tags="shimmer")
+
+
+def render_tree_stage(width: int, height: int, stage: str, *, scale: int = 4) -> Image.Image:
+    """Render distinct, softly illustrated sprout, young-tree and mature-tree stages."""
+    width, height = max(1, int(width)), max(1, int(height))
+    image = Image.new("RGBA", (width * scale, height * scale), (0, 0, 0, 0))
+    painter = ImageDraw.Draw(image)
+
+    def xy(point: tuple[float, float]) -> tuple[int, int]:
+        return int(round(point[0] * scale)), int(round(point[1] * scale))
+
+    def line(points, color: str, thickness: float) -> None:
+        scaled = [xy(point) for point in points]
+        stroke = max(1, int(round(thickness * scale)))
+        painter.line(scaled, fill=color, width=stroke, joint="curve")
+        radius = stroke / 2
+        for px, py in (scaled[0], scaled[-1]):
+            painter.ellipse(
+                (px - radius, py - radius, px + radius, py + radius),
+                fill=color,
+            )
+
+    def leaf(start, end, leaf_width: float, color: str, vein: str = "#C2D8B8") -> None:
+        dx, dy = end[0] - start[0], end[1] - start[1]
+        length = max(1.0, math.hypot(dx, dy))
+        perpendicular = (-dy / length * leaf_width / 2, dx / length * leaf_width / 2)
+        middle = ((start[0] + end[0]) / 2, (start[1] + end[1]) / 2)
+        points = [
+            xy(start),
+            xy((middle[0] + perpendicular[0], middle[1] + perpendicular[1])),
+            xy(end),
+            xy((middle[0] - perpendicular[0], middle[1] - perpendicular[1])),
+        ]
+        painter.polygon(points, fill=color)
+        line([start, end], vein, max(0.8, leaf_width * 0.055))
+
+    def canopy_cluster(cx: float, cy: float, rx: float, ry: float, color: str) -> None:
+        bounds = (
+            int(round((cx - rx) * scale)),
+            int(round((cy - ry) * scale)),
+            int(round((cx + rx) * scale)),
+            int(round((cy + ry) * scale)),
+        )
+        painter.ellipse(bounds, fill=color)
+        highlight = "#A4C49A" if color == "#6F966C" else "#94B58C"
+        painter.ellipse(
+            (
+                int(round((cx - rx * 0.48) * scale)),
+                int(round((cy - ry * 0.52) * scale)),
+                int(round((cx + rx * 0.18) * scale)),
+                int(round((cy + ry * 0.05) * scale)),
+            ),
+            fill=highlight,
+        )
+
+    cx = width / 2
+    ground = height * 0.84
+    shadow = (
+        int(round((cx - width * 0.18) * scale)),
+        int(round((ground - 2) * scale)),
+        int(round((cx + width * 0.18) * scale)),
+        int(round((ground + 5) * scale)),
+    )
+    painter.ellipse(shadow, fill="#E4ECE1")
+    line([(cx - width * 0.20, ground), (cx + width * 0.20, ground)], "#C8D6C4", 1.5)
+
+    if stage == "sprout":
+        stem_top = ground - height * 0.36
+        line([(cx, ground - 1), (cx + 1, stem_top)], "#648D61", 4.2)
+        leaf((cx, ground - height * 0.16), (cx - width * 0.14, ground - height * 0.32),
+             height * 0.105, "#6F9C70")
+        leaf((cx, ground - height * 0.22), (cx + width * 0.14, ground - height * 0.40),
+             height * 0.11, "#82AA78")
+        painter.ellipse(
+            (
+                int(round((cx - 3) * scale)),
+                int(round((stem_top - 3) * scale)),
+                int(round((cx + 3) * scale)),
+                int(round((stem_top + 3) * scale)),
+            ),
+            fill="#8EB47F",
+        )
+    elif stage == "young":
+        top = ground - height * 0.65
+        trunk = [
+            xy((cx - 7, ground)),
+            xy((cx - 4, top + 5)),
+            xy((cx + 1, top)),
+            xy((cx + 7, top + 5)),
+            xy((cx + 12, ground)),
+        ]
+        painter.polygon(trunk, fill="#98704F")
+        line([(cx, top + 25), (cx - width * 0.15, top + 3)], "#8B674A", 4.5)
+        line([(cx + 2, top + 17), (cx + width * 0.16, top - 1)], "#8B674A", 4.5)
+        line([(cx, top + 39), (cx - width * 0.18, top + 25)], "#8B674A", 3.5)
+        line([(cx + 3, top + 35), (cx + width * 0.18, top + 22)], "#8B674A", 3.5)
+        canopy_cluster(cx, top - 9, width * 0.16, height * 0.16, "#6F966C")
+        canopy_cluster(cx - width * 0.14, top + 9, width * 0.13, height * 0.14, "#7FA477")
+        canopy_cluster(cx + width * 0.14, top + 7, width * 0.13, height * 0.14, "#7A9F70")
+        canopy_cluster(cx - width * 0.07, top + height * 0.19, width * 0.12, height * 0.12, "#86AA7C")
+        canopy_cluster(cx + width * 0.08, top + height * 0.18, width * 0.12, height * 0.12, "#70966A")
+    else:
+        top = ground - height * 0.72
+        trunk = [
+            xy((cx - 11, ground)),
+            xy((cx - 8, top + 8)),
+            xy((cx - 3, top)),
+            xy((cx + 5, top + 2)),
+            xy((cx + 12, ground)),
+        ]
+        painter.polygon(trunk, fill="#8E694B")
+        line([(cx - 1, top + height * 0.42), (cx - width * 0.29, top + height * 0.20)],
+             "#8E694B", 7)
+        line([(cx + 2, top + height * 0.35), (cx + width * 0.29, top + height * 0.13)],
+             "#8E694B", 7)
+        line([(cx, top + height * 0.55), (cx - width * 0.31, top + height * 0.40)],
+             "#8E694B", 5)
+        line([(cx + 4, top + height * 0.51), (cx + width * 0.31, top + height * 0.36)],
+             "#8E694B", 5)
+        canopy_cluster(cx, top - 4, width * 0.19, height * 0.19, "#648B62")
+        canopy_cluster(cx - width * 0.19, top + height * 0.16, width * 0.17, height * 0.17, "#71986B")
+        canopy_cluster(cx + width * 0.19, top + height * 0.14, width * 0.17, height * 0.17, "#71966B")
+        canopy_cluster(cx - width * 0.29, top + height * 0.35, width * 0.14, height * 0.14, "#82A879")
+        canopy_cluster(cx + width * 0.29, top + height * 0.33, width * 0.14, height * 0.14, "#7FA576")
+        canopy_cluster(cx - width * 0.08, top + height * 0.31, width * 0.19, height * 0.16, "#78A071")
+        canopy_cluster(cx + width * 0.09, top + height * 0.30, width * 0.19, height * 0.16, "#6C9367")
+        line([(cx - 8, ground - 1), (cx - 17, ground + 2)], "#8E694B", 3)
+        line([(cx + 8, ground - 1), (cx + 18, ground + 2)], "#8E694B", 3)
+
+    return image.resize((width, height), Image.Resampling.LANCZOS)
+
+
 class RoundedButton(tk.Canvas):
     """A lightweight rounded button drawn on Canvas for a consistent style."""
 
@@ -403,17 +635,18 @@ class RoundedPanel(tk.Canvas):
 
     def _draw(self, event: tk.Event) -> None:
         self.delete("panel_background")
-        self.create_polygon(
-            rounded_points(
-                1, 1, max(2, event.width - 1), max(2, event.height - 1),
-                min(18, event.height / 2),
-            ),
-            smooth=True,
-            splinesteps=20,
-            fill=self.fill,
+        self._pill_images = []
+        draw_rounded_rectangle(
+            self,
+            0,
+            0,
+            max(1, event.width),
+            max(1, event.height),
+            self.fill,
+            "panel_background",
+            radius=16,
             outline=BORDER,
-            width=1,
-            tags="panel_background",
+            outline_width=1,
         )
         self.tag_lower("panel_background")
         self.itemconfigure(
@@ -462,7 +695,7 @@ class FocusTreeApp:
         self._refresh_view()
         self._tick()
         self._schedule_checkpoint()
-        self.root.after(3000, self._schedule_subtle_animation)
+        self.root.after(900, self._schedule_subtle_animation)
 
     def _next_quote(self) -> tuple[str, str]:
         previous = self.storage.get_setting("last_quote_index", "")
@@ -520,10 +753,6 @@ class FocusTreeApp:
         )
         self.main_content.bind("<Configure>", self._update_main_scrollregion)
         self.main_scroll_canvas.bind("<Configure>", self._resize_main_scroll_content)
-        # Bind globally so a trackpad scroll works while hovering any main-screen widget.
-        self.main_scroll_canvas.bind_all("<MouseWheel>", self._on_main_mousewheel)
-        self.main_scroll_canvas.bind_all("<Button-4>", self._on_main_mousewheel)
-        self.main_scroll_canvas.bind_all("<Button-5>", self._on_main_mousewheel)
 
         quote_text, quote_author = self._quote
         self.quote_label = tk.Label(
@@ -570,6 +799,17 @@ class FocusTreeApp:
             ("tree", self._build_tree_section),
         ):
             self._create_section(name, builder)
+        self._main_scroll_bindtag = f"FocusTreeMainScroll{id(self)}"
+        self.root.bind_class(
+            self._main_scroll_bindtag, "<MouseWheel>", self._on_main_mousewheel
+        )
+        self.root.bind_class(
+            self._main_scroll_bindtag, "<Button-4>", self._on_main_mousewheel
+        )
+        self.root.bind_class(
+            self._main_scroll_bindtag, "<Button-5>", self._on_main_mousewheel
+        )
+        self._attach_main_scroll_bindtag(outer)
         self._update_card_height()
         self.root.after_idle(self._update_main_scrollregion)
 
@@ -582,6 +822,14 @@ class FocusTreeApp:
             tk.Frame(section, bg=BORDER, height=1).pack(
                 fill="x", pady=(14, 12)
             )
+
+    def _attach_main_scroll_bindtag(self, widget: tk.Widget) -> None:
+        """Put a dedicated scroll binding before each main-window widget's class tags."""
+        tags = widget.bindtags()
+        if self._main_scroll_bindtag not in tags:
+            widget.bindtags((self._main_scroll_bindtag, *tags))
+        for child in widget.winfo_children():
+            self._attach_main_scroll_bindtag(child)
 
     def main_scroll_canvas_yview(self, *args) -> None:
         self.main_scroll_canvas.yview(*args)
@@ -598,32 +846,35 @@ class FocusTreeApp:
         )
 
     def _on_main_mousewheel(self, event: tk.Event):
-        try:
-            is_main_area = event.widget.winfo_toplevel() == self.root
-        except tk.TclError:
+        """Scroll the main canvas for trackpad and mouse-wheel events."""
+        if not hasattr(self, "main_scroll_canvas"):
             return None
-        if not is_main_area:
-            return None
-
-        if getattr(event, "num", None) == 4:
-            self.main_scroll_canvas.yview_scroll(-1, "units")
-            return "break"
-        if getattr(event, "num", None) == 5:
-            self.main_scroll_canvas.yview_scroll(1, "units")
+        button = getattr(event, "num", None)
+        if button in (4, 5):
+            direction = -1 if button == 4 else 1
+            self.main_scroll_canvas.yview_scroll(direction * 2, "units")
             return "break"
 
         delta = float(getattr(event, "delta", 0) or 0)
-        if not delta:
+        if abs(delta) < 0.001:
             return "break"
-        # Aqua sends small high-resolution deltas; Windows commonly sends 120 per notch.
-        pixels_per_delta = 4.0 if sys.platform == "darwin" and abs(delta) < 20 else 0.4
+
+        # Aqua trackpads send many small deltas; preserve their fine movement.
+        if sys.platform == "darwin":
+            pixels_per_delta = 10.0 if abs(delta) <= 4 else 0.8
+        else:
+            pixels_per_delta = 0.4 if abs(delta) >= 20 else 8.0
         pixel_delta = -delta * pixels_per_delta
+
         bounds = self.main_scroll_canvas.bbox("all")
         if bounds is None:
-            return "break"
+            return None
         content_height = max(1, bounds[3] - bounds[1])
         viewport_height = max(1, self.main_scroll_canvas.winfo_height())
         max_offset = max(0, content_height - viewport_height)
+        if max_offset <= 0:
+            return None
+
         current_offset = self.main_scroll_canvas.yview()[0] * content_height
         next_offset = max(0.0, min(max_offset, current_offset + pixel_delta))
         self.main_scroll_canvas.yview_moveto(next_offset / content_height)
@@ -645,6 +896,8 @@ class FocusTreeApp:
         if not bbox:
             return
         x = width / 2 - self.title_font.measure("focus tree") / 2
+        t_width = self.title_font.measure("t")
+        t_height = self.title_font.metrics("linespace")
         t_center = (
             x
             + self.title_font.measure("focus ")
@@ -653,8 +906,8 @@ class FocusTreeApp:
         logo_image = render_branch_artwork(30, 28, 4)
         self._title_tree_photo = ImageTk.PhotoImage(logo_image, master=self.root)
         self.title_canvas.create_image(
-            t_center,
-            bbox[1] + 20,
+            t_center - t_width / 2,
+            bbox[1] + 20 - t_height / 2,
             image=self._title_tree_photo,
             anchor="s",
         )
@@ -840,15 +1093,14 @@ class FocusTreeApp:
         canvas._pill_images = []
         width = max(1, canvas.winfo_width())
         height = max(1, canvas.winfo_height())
-        draw_pill(
+        draw_rounded_rectangle(
             canvas, 1, 1, width - 1, height - 1, "#F7FAF5",
-            "tree_background", outline="#EDF2E9", outline_width=1,
+            "tree_background", radius=14, outline="#EDF2E9", outline_width=1,
         )
-        splits = getattr(self, "_tree_split_depth", 0)
-        artwork = render_branch_artwork(
-            max(80, min(width - 36, 300)),
-            max(100, height - 12),
-            splits,
+        artwork = render_tree_stage(
+            max(180, min(width - 36, 330)),
+            max(140, height - 12),
+            getattr(self, "_tree_display_stage", "sprout"),
         )
         self._tree_photo = ImageTk.PhotoImage(artwork, master=self.root)
         canvas.create_image(
@@ -928,10 +1180,30 @@ class FocusTreeApp:
         )
 
     def collect_tree(self) -> None:
-        tree_id = self.storage.collect_mature_tree()
+        next_number = len(self.storage.tree_collection()) + 1
+        name = simpledialog.askstring(
+            "Имя дерева",
+            "Как назовём это дерево?",
+            initialvalue=f"Дерево {next_number}",
+            parent=self.root,
+        )
+        if name is None:
+            return
+        name = " ".join(name.split())
+        if not name:
+            messagebox.showwarning(
+                "Имя дерева", "Имя не должно быть пустым.", parent=self.root
+            )
+            return
+        if len(name) > 40:
+            messagebox.showwarning(
+                "Имя дерева", "Используй не более 40 символов.", parent=self.root
+            )
+            return
+        tree_id = self.storage.collect_mature_tree(name)
         if tree_id is None:
             return
-        self._status_override = "Дерево добавлено в коллекцию!"
+        self._status_override = f"«{name}» добавлено в коллекцию!"
         self._refresh_view()
         if self._collection_window is not None and self._collection_window.winfo_exists():
             self._refresh_tree_collection()
@@ -1024,7 +1296,7 @@ class FocusTreeApp:
             card.pack(fill="x", pady=5)
             tk.Label(
                 card.content,
-                text=f"Дерево №{item['id']}",
+                text=str(item.get("name") or f"Дерево №{item['id']}"),
                 bg=GREEN_SOFT,
                 fg=TEXT,
                 font=("Helvetica", 11, "bold"),
@@ -1107,9 +1379,9 @@ class FocusTreeApp:
         height = max(1, int(event.height))
         self.card_canvas.delete("card_background")
         self.card_canvas._pill_images = []
-        draw_pill(
+        draw_rounded_rectangle(
             self.card_canvas, 1, 1, width - 1, height - 1, SURFACE,
-            "card_background", outline=BORDER, outline_width=1,
+            "card_background", radius=18, outline=BORDER, outline_width=1,
         )
         self.card_canvas.tag_lower("card_background")
         self.card_canvas.itemconfigure(
@@ -1259,33 +1531,41 @@ class FocusTreeApp:
         if not self.root.winfo_exists():
             self._shimmer_active = False
             return
+
         self._draw_goal_progress()
         width = max(1, self.goal_bar.winfo_width())
         height = max(1, self.goal_bar.winfo_height())
-        fill_width = width * self._goal_fill_ratio
-        frames = 42
-        if fill_width >= height * 1.5:
-            segment_width = max(8, height * 1.8)
-            travel = max(0.0, fill_width - segment_width)
+        inset = 1
+        inner_width = max(0.0, width - 2 * inset)
+        inner_height = max(1.0, height - 2 * inset)
+        ratio = max(0.0, min(1.0, self._goal_fill_ratio))
+        fill_width = inner_width * ratio
+        painted_width = min(inner_width, max(inner_height, fill_width))
+        if fill_width > 0:
+            frames = 72
+            segment_width = max(18.0, height * 3.2)
             progress = step / max(1, frames - 1)
-            x = travel * progress
-            draw_pill(
+            # Move the complete capsule from outside the left edge to outside
+            # the right edge. Clipping reveals and hides it gradually.
+            x = -segment_width + (painted_width + segment_width) * progress
+            draw_clipped_shimmer(
                 self.goal_bar,
                 x,
-                2,
-                min(fill_width, x + segment_width),
-                height - 2,
-                "#A9C3A6",
-                "shimmer",
+                segment_width,
+                inset + painted_width,
             )
-        if step < frames - 1:
-            self.root.after(33, lambda: self._draw_shimmer(step + 1))
+
+        if step < 71:
+            self.root.after(20, lambda: self._draw_shimmer(step + 1))
         else:
             self._shimmer_active = False
-            self.root.after(3500, self._schedule_subtle_animation)
+            self.root.after(2200, self._schedule_subtle_animation)
 
     def _schedule_subtle_animation(self) -> None:
         if not self.root.winfo_exists() or self._shimmer_active:
+            return
+        if getattr(self, "_goal_fill_ratio", 0.0) <= 0:
+            self.root.after(1200, self._schedule_subtle_animation)
             return
         self._shimmer_active = True
         self._draw_shimmer(0)
@@ -1396,9 +1676,9 @@ class FocusTreeApp:
         def draw_panel(event: tk.Event) -> None:
             panel_shell.delete("panel_background")
             panel_shell._pill_images = []
-            draw_pill(
+            draw_rounded_rectangle(
                 panel_shell, 1, 1, event.width - 1, event.height - 1,
-                SURFACE, "panel_background", outline=BORDER, outline_width=1,
+                SURFACE, "panel_background", radius=18, outline=BORDER, outline_width=1,
             )
             panel_shell.tag_lower("panel_background")
             panel_shell.itemconfigure(
@@ -1635,9 +1915,9 @@ class FocusTreeApp:
         canvas._pill_images = []
         width = max(1, canvas.winfo_width())
         height = max(1, canvas.winfo_height())
-        draw_pill(
+        draw_rounded_rectangle(
             canvas, 1, 1, width - 1, height - 1, "#FBFCF9",
-            "chart_background", outline=BORDER, outline_width=1,
+            "chart_background", radius=14, outline=BORDER, outline_width=1,
         )
 
         days = self.storage.weekly_stats(self.stats_week_start)
