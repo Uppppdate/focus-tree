@@ -16,6 +16,7 @@ from tkinter import messagebox
 from PIL import Image, ImageDraw, ImageTk
 
 from focus_tree.storage import FocusStorage
+from focus_tree.tree import tree_split_depth
 from focus_tree.timer import FocusTimer
 
 
@@ -163,12 +164,6 @@ def draw_pill(
         canvas._pill_images = []
     canvas._pill_images.append(photo)
     canvas.create_image(x1, y1, anchor="nw", image=photo, tags=tags)
-
-
-def tree_split_depth(growth_seconds: int) -> int:
-    """Map the eight-hour growth cycle to zero through six branch splits."""
-    ratio = max(0.0, min(1.0, int(growth_seconds) / (8 * 60 * 60)))
-    return min(6, int(ratio * 7))
 
 
 def render_branch_artwork(
