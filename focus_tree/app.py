@@ -400,7 +400,34 @@ def render_tree_stage(width: int, height: int, stage: str, *, scale: int = 4) ->
         int(round((ground + 5) * scale)),
     )
     painter.ellipse(shadow, fill="#E4ECE1")
-    line([(cx - width * 0.20, ground), (cx + width * 0.20, ground)], "#C8D6C4", 1.5)
+    soil_bounds = (
+        int(round((cx - width * 0.25) * scale)),
+        int(round((ground - 5) * scale)),
+        int(round((cx + width * 0.25) * scale)),
+        int(round((ground + 8) * scale)),
+    )
+    painter.ellipse(
+        soil_bounds,
+        fill="#C9AE86",
+        outline="#B4936D",
+        width=max(1, int(round(1.0 * scale))),
+    )
+    soil_highlight = (
+        int(round((cx - width * 0.19) * scale)),
+        int(round((ground - 4) * scale)),
+        int(round((cx + width * 0.19) * scale)),
+        int(round((ground + 2) * scale)),
+    )
+    painter.arc(soil_highlight, start=190, end=350, fill="#E4D2B1", width=2 * scale)
+    line([(cx - width * 0.20, ground), (cx + width * 0.20, ground)], "#B18E65", 1.5)
+    # Small grass blades make the soil surface readable beneath each stage.
+    for side in (-1, 1):
+        grass_x = cx + side * width * 0.21
+        line(
+            [(grass_x, ground - 1), (grass_x + side * 3, ground - 7)],
+            "#779B70",
+            1.5,
+        )
 
     if stage == "sprout":
         stem_top = ground - height * 0.36
@@ -566,6 +593,7 @@ class RoundedEntry(tk.Canvas):
         width: int = 76,
         height: int = 30,
         value: str = "",
+        placeholder: str = "",
         justify: str = "center",
     ) -> None:
         super().__init__(
@@ -576,6 +604,9 @@ class RoundedEntry(tk.Canvas):
             highlightthickness=0,
             bd=0,
         )
+        self.placeholder = placeholder
+        self.placeholder_active = False
+        self.invalid = False
         self.entry = tk.Entry(
             self,
             relief="flat",
@@ -599,8 +630,60 @@ class RoundedEntry(tk.Canvas):
             width=width - 20,
             height=max(16, height - 10),
         )
+        self.entry.bind("<FocusIn>", self._on_focus_in, add="+")
+        self.entry.bind("<FocusOut>", self._on_focus_out, add="+")
+        self.entry.bind("<KeyRelease>", self._on_key_release, add="+")
         if value:
             self.entry.insert(0, value)
+        else:
+            self._show_placeholder()
+
+    def _show_placeholder(self) -> None:
+        if not self.placeholder or self.entry.get():
+            return
+        self.placeholder_active = True
+        self.entry.configure(fg="#AAB5A8")
+        self.entry.insert(0, self.placeholder)
+
+    def _on_focus_in(self, _event: tk.Event) -> None:
+        if self.placeholder_active:
+            self.entry.delete(0, "end")
+            self.placeholder_active = False
+            self.entry.configure(fg=TEXT)
+        self.entry.selection_range(0, "end")
+
+    def _on_focus_out(self, _event: tk.Event) -> None:
+        if not self.entry.get().strip():
+            self.entry.delete(0, "end")
+            self.invalid = False
+            self._show_placeholder()
+
+    def _on_key_release(self, _event: tk.Event) -> None:
+        if self.placeholder_active:
+            return
+        self.invalid = False
+        self.entry.configure(fg=TEXT)
+
+    def set_invalid(self, invalid: bool) -> None:
+        self.invalid = bool(invalid)
+        if not self.placeholder_active:
+            self.entry.configure(fg="#D98F91" if self.invalid else TEXT)
+
+    def get(self) -> str:
+        return "" if self.placeholder_active else self.entry.get()
+
+    def set_value(self, value: str) -> None:
+        self.entry.delete(0, "end")
+        self.placeholder_active = False
+        self.invalid = False
+        self.entry.configure(fg=TEXT)
+        if value:
+            self.entry.insert(0, value)
+        else:
+            self._show_placeholder()
+
+    def focus_set(self) -> None:
+        self.entry.focus_set()
 
     def get(self) -> str:
         return self.entry.get()
@@ -704,7 +787,6 @@ class FocusTreeApp:
         self._refresh_view()
         self._tick()
         self._schedule_checkpoint()
-        self.root.after(900, self._schedule_subtle_animation)
 
     def _next_quote(self) -> tuple[str, str]:
         previous = self.storage.get_setting("last_quote_index", "")
@@ -808,11 +890,10 @@ class FocusTreeApp:
             ("tree", self._build_tree_section),
         ):
             self._create_section(name, builder)
-        # Bind to Tk's global "all" tag so every child widget, including
-        # widgets created later, can scroll the main window under the pointer.
-        self.root.bind_all("<MouseWheel>", self._on_main_mousewheel, add="+")
-        self.root.bind_all("<Button-4>", self._on_main_mousewheel, add="+")
-        self.root.bind_all("<Button-5>", self._on_main_mousewheel, add="+")
+        # Bind each actual main-window widget directly. Direct widget bindings
+        # run before Tk/Aqua class bindings, which may otherwise consume trackpad
+        # wheel events before a global bind_all handler sees them.
+        self._bind_main_scroll_events(outer)
         self._update_card_height()
         self.root.after_idle(self._update_main_scrollregion)
 
@@ -826,8 +907,21 @@ class FocusTreeApp:
                 fill="x", pady=(14, 12)
             )
 
+    def _bind_main_scroll_events(self, widget: tk.Widget) -> None:
+        """Bind trackpad and wheel events directly to every main-window widget."""
+        for sequence in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+            widget.bind(sequence, self._on_main_mousewheel, add="+")
+        for child in widget.winfo_children():
+            self._bind_main_scroll_events(child)
+
     def main_scroll_canvas_yview(self, *args) -> None:
         self.main_scroll_canvas.yview(*args)
+        bounds = self.main_scroll_canvas.bbox("all")
+        if bounds is not None:
+            content_height = max(1, bounds[3] - bounds[1])
+            self._main_scroll_target_offset = (
+                self.main_scroll_canvas.yview()[0] * content_height
+            )
 
     def _update_main_scrollregion(self, _event: tk.Event | None = None) -> None:
         if hasattr(self, "main_scroll_canvas"):
@@ -841,7 +935,7 @@ class FocusTreeApp:
         )
 
     def _on_main_mousewheel(self, event: tk.Event):
-        """Queue smooth scrolling when the pointer is anywhere in the main window."""
+        """Handle two-finger trackpad scroll anywhere inside the main window."""
         try:
             if str(event.widget.winfo_toplevel()) != str(self.root):
                 return None
@@ -850,7 +944,7 @@ class FocusTreeApp:
 
         bounds = self.main_scroll_canvas.bbox("all")
         if bounds is None:
-            return None
+            return "break"
         content_height = max(1, bounds[3] - bounds[1])
         viewport_height = max(1, self.main_scroll_canvas.winfo_height())
         max_offset = max(0.0, content_height - viewport_height)
@@ -864,15 +958,17 @@ class FocusTreeApp:
 
         button = getattr(event, "num", None)
         if button in (4, 5):
-            movement = -48.0 if button == 4 else 48.0
+            movement = -42.0 if button == 4 else 42.0
         else:
             delta = float(getattr(event, "delta", 0) or 0)
             if abs(delta) < 0.001:
                 return "break"
-            # Keep two-finger trackpad movement gentle. The animation below
-            # eases it over several frames instead of jumping the viewport.
-            multiplier = 2.2 if sys.platform == "darwin" else 0.45
-            movement = -delta * multiplier
+            if sys.platform == "darwin":
+                # Tk/Aqua reports trackpad deltas as small integers; scale them
+                # enough to be perceptible while preserving high-resolution input.
+                movement = -max(-36.0, min(36.0, delta * 12.0))
+            else:
+                movement = -max(-72.0, min(72.0, delta * 0.45))
 
         self._main_scroll_target_offset = max(
             0.0,
@@ -900,11 +996,11 @@ class FocusTreeApp:
         )
         current = self.main_scroll_canvas.yview()[0] * content_height
         distance = target - current
-        if abs(distance) < 0.65:
+        if abs(distance) < 0.45:
             self.main_scroll_canvas.yview_moveto(target / content_height)
             self._main_scroll_target_offset = target
             return
-        next_offset = current + distance * 0.28
+        next_offset = current + distance * 0.18
         self.main_scroll_canvas.yview_moveto(next_offset / content_height)
         self._main_scroll_animation_id = self.root.after(
             16, self._animate_main_scroll
@@ -930,11 +1026,11 @@ class FocusTreeApp:
         t_center = x + self.title_font.measure("focus ") + t_width / 2
         logo_image = render_branch_artwork(24, 22, 4)
         self._title_tree_photo = ImageTk.PhotoImage(logo_image, master=self.root)
-        # The bottom of the tree meets the top of the lowercase "t".
-        # Keep the wordmark and tree inside the taller title strip.
+        # Screenshot measurement: the trunk was ~3.5 px right and ~15 px
+        # above the top of the lowercase t. Align its base to the t stem.
         self.title_canvas.create_image(
-            t_center,
-            bbox[1] + 2,
+            t_center - 3.5,
+            bbox[1] + 17,
             image=self._title_tree_photo,
             anchor="s",
         )
@@ -946,7 +1042,7 @@ class FocusTreeApp:
         self.goal_heading = heading
         self.goal_title_label = tk.Label(
             heading,
-            text="ЦЕЛЬ НА СЕГОДНЯ",
+            text=f"ЦЕЛЬ НА СЕГОДНЯ · {self.daily_goal_entry_value} мин",
             bg=SURFACE,
             fg=MUTED,
             font=("Helvetica", 9, "bold"),
@@ -967,7 +1063,7 @@ class FocusTreeApp:
         )
         self.date_label.pack(side="left", padx=(0, 9))
         self.daily_goal_entry = RoundedEntry(
-            goal_controls, width=68, value=self.daily_goal_entry_value
+            goal_controls, width=68, placeholder="1–1440"
         )
         self.daily_goal_entry.pack(side="left")
         tk.Label(
@@ -1428,17 +1524,30 @@ class FocusTreeApp:
                 self.status_label.configure(wraplength=max(220, event.width - 90))
 
     def save_daily_goal(self) -> None:
+        raw_value = self.daily_goal_entry.get().strip()
+        if not raw_value.isdecimal():
+            self.daily_goal_entry.set_invalid(True)
+            return
+        minutes = int(raw_value)
+        if not 1 <= minutes <= 1440:
+            self.daily_goal_entry.set_invalid(True)
+            return
         try:
-            minutes = int(self.daily_goal_entry.get().strip())
-            if minutes < 1 or minutes > 1440:
-                raise ValueError("Введите цель от 1 до 1440 минут.")
             self.storage.set_daily_goal_seconds(minutes * 60)
-            self.daily_goal_entry.entry.selection_clear()
+            self.daily_goal_entry.set_invalid(False)
+            self.daily_goal_entry.set_value("")
+            self.daily_goal_entry_value = str(minutes)
+            self.goal_title_label.configure(
+                text=f"ЦЕЛЬ НА СЕГОДНЯ · {minutes} мин"
+            )
             self.root.focus_set()
             self._status_override = "Цель на сегодня сохранена."
             self._refresh_view()
-        except ValueError as exc:
-            messagebox.showwarning("Цель на сегодня", str(exc))
+        except Exception as exc:
+            logging.exception("Could not save daily goal")
+            messagebox.showerror(
+                "Цель на сегодня", f"Не удалось сохранить цель: {exc}", parent=self.root
+            )
 
     def start_or_resume(self) -> None:
         try:
@@ -1452,6 +1561,7 @@ class FocusTreeApp:
             self.session_saved_seconds = elapsed
             self._status_override = None
             self._refresh_view()
+            self.root.after(250, self._schedule_subtle_animation)
         except Exception as exc:
             logging.exception("Could not start focus session")
             messagebox.showerror("Focus Tree", f"Не удалось запустить таймер:\n{exc}")
@@ -1464,6 +1574,8 @@ class FocusTreeApp:
             self.storage.save_progress(self.session_id, elapsed, "paused")
             self.session_saved_seconds = elapsed
             self._status_override = None
+            self._shimmer_active = False
+            self._draw_goal_progress()
             self._refresh_view()
         except Exception as exc:
             logging.exception("Could not pause focus session")
@@ -1481,6 +1593,8 @@ class FocusTreeApp:
             self.session_id = None
             self.session_saved_seconds = 0
             self.timer.reset()
+            self._shimmer_active = False
+            self._draw_goal_progress()
             self._status_override = "Сессия завершена. Хорошая работа!"
             self._refresh_view()
         except Exception as exc:
@@ -1489,10 +1603,10 @@ class FocusTreeApp:
 
     def clear_total_focus(self) -> None:
         confirmed = messagebox.askyesno(
-            "Очистить общий фокус",
-            "Удалить все записанные сессии и дневные итоги? "
-            "Текущее дерево вернётся к ростку, коллекция сохранится. "
-            "Настройки целей также сохранятся.",
+            "Полностью очистить историю фокуса",
+            "Удалить все сессии, дневную и недельную статистику, историю серий, "
+            "текущий рост дерева и всю коллекцию деревьев? "
+            "Настройки дневной и недельной целей сохранятся.",
             icon="warning",
             parent=self._stats_window if self._stats_window is not None else self.root,
         )
@@ -1558,6 +1672,10 @@ class FocusTreeApp:
         if not self.root.winfo_exists():
             self._shimmer_active = False
             return
+        if not self.timer.is_running:
+            self._shimmer_active = False
+            self._draw_goal_progress()
+            return
 
         self._draw_goal_progress()
         width = max(1, self.goal_bar.winfo_width())
@@ -1589,7 +1707,11 @@ class FocusTreeApp:
             self.root.after(2200, self._schedule_subtle_animation)
 
     def _schedule_subtle_animation(self) -> None:
-        if not self.root.winfo_exists() or self._shimmer_active:
+        if (
+            not self.root.winfo_exists()
+            or self._shimmer_active
+            or not self.timer.is_running
+        ):
             return
         if getattr(self, "_goal_fill_ratio", 0.0) <= 0:
             self.root.after(1200, self._schedule_subtle_animation)
@@ -1605,7 +1727,10 @@ class FocusTreeApp:
         if current_date != self._displayed_date:
             self._displayed_date = current_date
             self.daily_goal_entry_value = str(self.storage.daily_goal_seconds() // 60)
-            self.daily_goal_entry.set_value(self.daily_goal_entry_value)
+            self.goal_title_label.configure(
+                text=f"ЦЕЛЬ НА СЕГОДНЯ · {self.daily_goal_entry_value} мин"
+            )
+            self.daily_goal_entry.set_value("")
         self._refresh_goal(elapsed)
         self._refresh_tree()
 
@@ -1720,8 +1845,17 @@ class FocusTreeApp:
             goal_row, text="Цель на неделю, мин", bg=SURFACE, fg=MUTED,
             font=("Helvetica", 10),
         ).pack(side="left")
+        current_weekly_goal = self.storage.weekly_goal_seconds() // 60
+        self.weekly_goal_label = tk.Label(
+            goal_row,
+            text=f"Цель на неделю · сейчас {current_weekly_goal} мин",
+            bg=SURFACE,
+            fg=MUTED,
+            font=("Helvetica", 10),
+        )
+        self.weekly_goal_label.pack(side="left")
         self.weekly_goal_entry = RoundedEntry(
-            goal_row, width=92, value=str(self.storage.weekly_goal_seconds() // 60)
+            goal_row, width=92, placeholder="1–10080"
         )
         self.weekly_goal_entry.pack(side="left", padx=(9, 8))
         self.save_weekly_goal_button = RoundedButton(
@@ -1852,17 +1986,31 @@ class FocusTreeApp:
         self._refresh_statistics()
 
     def save_weekly_goal(self) -> None:
+        raw_value = self.weekly_goal_entry.get().strip()
+        if not raw_value.isdecimal():
+            self.weekly_goal_entry.set_invalid(True)
+            return
+        minutes = int(raw_value)
+        if not 1 <= minutes <= 10080:
+            self.weekly_goal_entry.set_invalid(True)
+            return
         try:
-            minutes = int(self.weekly_goal_entry.get().strip())
-            if minutes < 1 or minutes > 10080:
-                raise ValueError("Введите цель от 1 до 10080 минут.")
             self.storage.set_weekly_goal_seconds(minutes * 60)
-            self.weekly_goal_entry.entry.selection_clear()
+            self.weekly_goal_entry.set_invalid(False)
+            self.weekly_goal_entry.set_value("")
+            self.weekly_goal_label.configure(
+                text=f"Цель на неделю · сейчас {minutes} мин"
+            )
             if self._stats_window is not None:
                 self._stats_window.focus_set()
             self._refresh_statistics()
-        except ValueError as exc:
-            messagebox.showwarning("Цель на неделю", str(exc), parent=self._stats_window)
+        except Exception as exc:
+            logging.exception("Could not save weekly goal")
+            messagebox.showerror(
+                "Цель на неделю",
+                f"Не удалось сохранить цель: {exc}",
+                parent=self._stats_window,
+            )
 
     def _refresh_statistics(self) -> None:
         if self._stats_window is None or not self._stats_window.winfo_exists():
