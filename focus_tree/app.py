@@ -13,6 +13,8 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from tkinter import messagebox
 
+from PIL import Image, ImageDraw, ImageTk
+
 from focus_tree.storage import FocusStorage
 from focus_tree.timer import FocusTimer
 
@@ -127,18 +129,110 @@ def draw_pill(
     y2: float,
     fill: str,
     tags: str = "shape",
+    *,
+    outline: str | None = None,
+    outline_width: float = 0,
 ) -> None:
-    if x2 <= x1 or y2 <= y1:
+    """Draw an antialiased rounded rectangle using 4x supersampling."""
+    width = int(round(x2 - x1))
+    height = int(round(y2 - y1))
+    if width < 1 or height < 1:
         return
-    canvas.create_polygon(
-        rounded_points(x1, y1, x2, y2, (y2 - y1) / 2),
-        smooth=True,
-        splinesteps=20,
-        fill=fill,
-        outline="",
-        tags=tags,
-    )
 
+    scale = 4
+    image = Image.new("RGBA", (width * scale, height * scale), (0, 0, 0, 0))
+    painter = ImageDraw.Draw(image)
+    inset = max(0, int(round(outline_width * scale / 2)))
+    bounds = (
+        inset,
+        inset,
+        max(inset, width * scale - 1 - inset),
+        max(inset, height * scale - 1 - inset),
+    )
+    radius = max(1, min(int(round((height / 2) * scale)), width * scale // 2))
+    painter.rounded_rectangle(
+        bounds,
+        radius=radius,
+        fill=fill,
+        outline=outline if outline_width > 0 else None,
+        width=max(1, int(round(outline_width * scale))) if outline_width > 0 else 1,
+    )
+    image = image.resize((width, height), Image.Resampling.LANCZOS)
+    photo = ImageTk.PhotoImage(image, master=canvas)
+    if not hasattr(canvas, "_pill_images"):
+        canvas._pill_images = []
+    canvas._pill_images.append(photo)
+    canvas.create_image(x1, y1, anchor="nw", image=photo, tags=tags)
+
+
+def tree_split_depth(growth_seconds: int) -> int:
+    """Map the eight-hour growth cycle to zero through six branch splits."""
+    ratio = max(0.0, min(1.0, int(growth_seconds) / (8 * 60 * 60)))
+    return min(6, int(ratio * 7))
+
+
+def render_branch_artwork(
+    width: int,
+    height: int,
+    splits: int,
+    *,
+    scale: int = 4,
+) -> Image.Image:
+    """Render a T-shaped branching tree mark with smooth rounded branch ends."""
+    width = max(1, int(width))
+    height = max(1, int(height))
+    splits = max(0, min(6, int(splits)))
+    image = Image.new("RGBA", (width * scale, height * scale), (0, 0, 0, 0))
+    painter = ImageDraw.Draw(image)
+
+    root_x = width * scale / 2
+    root_y = height * scale - 2 * scale
+    root_length = max(2 * scale, height * scale * 0.27)
+    root_width = max(2 * scale, height * scale * 0.034)
+
+    def branch(
+        x: float,
+        y: float,
+        length: float,
+        angle: float,
+        remaining: int,
+        stroke: float,
+        is_trunk: bool,
+    ) -> None:
+        end_x = x + math.cos(angle) * length
+        end_y = y + math.sin(angle) * length
+        color = "#557B5E" if is_trunk or remaining >= splits - 1 else "#83A985"
+        line_width = max(scale, int(round(stroke)))
+        painter.line(
+            (x, y, end_x, end_y),
+            fill=color,
+            width=line_width,
+            joint="curve",
+        )
+        radius = line_width / 2
+        painter.ellipse(
+            (end_x - radius, end_y - radius, end_x + radius, end_y + radius),
+            fill=color,
+        )
+        if remaining <= 0:
+            return
+        child_length = length * 0.72
+        child_width = stroke * 0.76
+        spread = math.radians(29)
+        branch(
+            end_x, end_y, child_length, angle - spread,
+            remaining - 1, child_width, False,
+        )
+        branch(
+            end_x, end_y, child_length, angle + spread,
+            remaining - 1, child_width, False,
+        )
+
+    branch(
+        root_x, root_y, root_length, -math.pi / 2,
+        splits, root_width, True,
+    )
+    return image.resize((width, height), Image.Resampling.LANCZOS)
 
 class RoundedButton(tk.Canvas):
     """A lightweight rounded button drawn on Canvas for a consistent style."""
@@ -185,19 +279,17 @@ class RoundedButton(tk.Canvas):
 
     def _draw(self, _event: tk.Event | None = None) -> None:
         self.delete("button")
+        self._pill_images = []
         width = max(2, self.winfo_width())
         height = max(2, self.winfo_height())
         color = self.fill if self.state == "normal" else GREEN_SOFT
         if self.state == "normal" and self.hovered:
             color = self.hover_fill
         fg = self.foreground if self.state == "normal" else MUTED
-        self.create_polygon(
-            rounded_points(1, 1, width - 1, height - 1, height / 2),
-            smooth=True,
-            splinesteps=20,
-            fill=color,
+        draw_pill(
+            self, 1, 1, width - 1, height - 1, color, "button",
             outline=self.outline or color,
-            tags="button",
+            outline_width=1 if self.outline else 0,
         )
         self.create_text(
             width / 2,
@@ -261,13 +353,10 @@ class RoundedEntry(tk.Canvas):
             font=("Helvetica", 11),
             justify=justify,
         )
-        self.create_polygon(
-            rounded_points(1, 1, width - 1, height - 1, height / 2),
-            smooth=True,
-            splinesteps=20,
-            fill="#F8FAF6",
-            outline=BORDER,
-            width=1,
+        self._pill_images = []
+        draw_pill(
+            self, 1, 1, width - 1, height - 1, "#F8FAF6",
+            "entry_background", outline=BORDER, outline_width=1,
         )
         self.create_window(
             width / 2,
@@ -343,8 +432,8 @@ class FocusTreeApp:
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
         self.root.title("Focus Tree")
-        self.root.geometry("520x700")
-        self.root.minsize(380, 420)
+        self.root.geometry("600x760")
+        self.root.minsize(560, 520)
         self.root.resizable(True, True)
         self.root.configure(bg=BACKGROUND)
 
@@ -378,7 +467,7 @@ class FocusTreeApp:
         self._refresh_view()
         self._tick()
         self._schedule_checkpoint()
-        self.root.after(18000, self._schedule_subtle_animation)
+        self.root.after(3000, self._schedule_subtle_animation)
 
     def _next_quote(self) -> tuple[str, str]:
         previous = self.storage.get_setting("last_quote_index", "")
@@ -391,7 +480,6 @@ class FocusTreeApp:
         outer = tk.Frame(self.root, bg=BACKGROUND, padx=12, pady=10)
         outer.pack(fill="both", expand=True)
 
-        # Sticky header: statistics remain available even in a compact window.
         topbar = tk.Frame(outer, bg=BACKGROUND)
         topbar.pack(fill="x", pady=(0, 6))
         self.title_canvas = tk.Canvas(
@@ -416,7 +504,6 @@ class FocusTreeApp:
         )
         self.statistics_button.pack(side="right", padx=(8, 0))
 
-        # Scrollable main surface; the scrollbar is always visible.
         scroll_shell = tk.Frame(outer, bg=BACKGROUND)
         scroll_shell.pack(fill="both", expand=True)
         self.main_scrollbar = tk.Scrollbar(
@@ -437,6 +524,7 @@ class FocusTreeApp:
         )
         self.main_content.bind("<Configure>", self._update_main_scrollregion)
         self.main_scroll_canvas.bind("<Configure>", self._resize_main_scroll_content)
+        # Bind globally so a trackpad scroll works while hovering any main-screen widget.
         self.main_scroll_canvas.bind_all("<MouseWheel>", self._on_main_mousewheel)
         self.main_scroll_canvas.bind_all("<Button-4>", self._on_main_mousewheel)
         self.main_scroll_canvas.bind_all("<Button-5>", self._on_main_mousewheel)
@@ -462,8 +550,11 @@ class FocusTreeApp:
         ).pack(pady=(3, 10))
 
         self.card_canvas = tk.Canvas(
-            self.main_content, height=650, bg=BACKGROUND,
-            highlightthickness=0, bd=0
+            self.main_content,
+            height=650,
+            bg=BACKGROUND,
+            highlightthickness=0,
+            bd=0,
         )
         self.card_canvas.pack(fill="x")
         self.card_content = tk.Frame(
@@ -476,19 +567,25 @@ class FocusTreeApp:
 
         self.sections_container = tk.Frame(self.card_content, bg=SURFACE)
         self.sections_container.pack(fill="x", expand=True)
-        self._section_order = self._load_section_order()
-        self._section_frames: dict[str, tk.Frame] = {}
-        self._section_handles: dict[str, tk.Label] = {}
-        builders = {
-            "goal": self._build_goal_section,
-            "tree": self._build_tree_section,
-            "timer": self._build_timer_section,
-            "today": self._build_totals_section,
-        }
-        for name in self._section_order:
-            self._create_reorderable_section(name, builders[name])
+        # The layout is intentionally fixed: goal, current session, then tree.
+        for name, builder in (
+            ("goal", self._build_goal_section),
+            ("timer", self._build_timer_section),
+            ("tree", self._build_tree_section),
+        ):
+            self._create_section(name, builder)
         self._update_card_height()
         self.root.after_idle(self._update_main_scrollregion)
+
+    def _create_section(self, name: str, builder) -> None:
+        section = tk.Frame(self.sections_container, bg=SURFACE)
+        section.pack(fill="x")
+        self._section_parent = section
+        builder()
+        if name != "tree":
+            tk.Frame(section, bg=BORDER, height=1).pack(
+                fill="x", pady=(14, 12)
+            )
 
     def main_scroll_canvas_yview(self, *args) -> None:
         self.main_scroll_canvas.yview(*args)
@@ -504,7 +601,7 @@ class FocusTreeApp:
             self.main_content_window, width=event.width
         )
 
-    def _on_main_mousewheel(self, event: tk.Event) -> None:
+    def _on_main_mousewheel(self, event: tk.Event):
         widget = event.widget
         is_main_area = False
         while widget is not None:
@@ -513,78 +610,31 @@ class FocusTreeApp:
                 break
             widget = getattr(widget, "master", None)
         if not is_main_area:
-            return
+            return None
+
         if getattr(event, "num", None) == 4:
-            delta = -1
-        elif getattr(event, "num", None) == 5:
-            delta = 1
-        else:
-            delta = -1 if event.delta > 0 else 1
-        self.main_scroll_canvas.yview_scroll(delta, "units")
+            self.main_scroll_canvas.yview_scroll(-1, "units")
+            return "break"
+        if getattr(event, "num", None) == 5:
+            self.main_scroll_canvas.yview_scroll(1, "units")
+            return "break"
 
-    def _load_section_order(self) -> list[str]:
-        default_order = ["goal", "tree", "timer", "today"]
-        saved = self.storage.get_setting("main_section_order", "")
-        try:
-            order = [item for item in saved.split(",") if item]
-        except AttributeError:
-            order = []
-        if len(order) != len(default_order) or set(order) != set(default_order):
-            return default_order
-        return order
-
-    def _create_reorderable_section(self, name: str, builder) -> None:
-        section = tk.Frame(self.sections_container, bg=SURFACE)
-        self._section_frames[name] = section
-        section.pack(fill="x")
-
-        grip_row = tk.Frame(section, bg=SURFACE, height=15)
-        grip_row.pack(fill="x")
-        grip = tk.Label(
-            grip_row,
-            text="↕  Переместить",
-            bg=SURFACE,
-            fg="#A0AE9E",
-            font=("Helvetica", 11, "bold"),
-            cursor="fleur",
-        )
-        grip.pack(side="right", padx=(0, 2))
-        grip.bind("<ButtonPress-1>", lambda event, key=name: self._begin_section_drag(key, event))
-        grip.bind("<ButtonRelease-1>", lambda event, key=name: self._finish_section_drag(key, event))
-        self._section_handles[name] = grip
-
-        self._section_parent = section
-        builder()
-        tk.Frame(section, bg=BORDER, height=1).pack(fill="x", pady=(14, 12))
-
-    def _begin_section_drag(self, name: str, _event: tk.Event) -> None:
-        self._dragging_section = name
-        self._section_handles[name].configure(fg=GREEN)
-        return None
-
-    def _finish_section_drag(self, name: str, _event: tk.Event) -> None:
-        if getattr(self, "_dragging_section", None) != name:
-            return
-        self._section_handles[name].configure(fg="#A0AE9E")
-        pointer_y = self.root.winfo_pointery()
-        remaining = [key for key in self._section_order if key != name]
-        insert_at = len(remaining)
-        for index, key in enumerate(remaining):
-            frame = self._section_frames[key]
-            midpoint = frame.winfo_rooty() + max(1, frame.winfo_height()) / 2
-            if pointer_y < midpoint:
-                insert_at = index
-                break
-        remaining.insert(insert_at, name)
-        self._section_order = remaining
-        self.storage.set_setting("main_section_order", ",".join(remaining))
-        for key in self._section_order:
-            self._section_frames[key].pack_forget()
-            self._section_frames[key].pack(fill="x")
-        self._dragging_section = None
-        self.root.after_idle(self._update_card_height)
-        self.root.after_idle(self._update_main_scrollregion)
-        return None
+        delta = float(getattr(event, "delta", 0) or 0)
+        if not delta:
+            return "break"
+        # Aqua sends small high-resolution deltas; Windows commonly sends 120 per notch.
+        pixels_per_delta = 4.0 if sys.platform == "darwin" and abs(delta) < 20 else 0.4
+        pixel_delta = -delta * pixels_per_delta
+        bounds = self.main_scroll_canvas.bbox("all")
+        if bounds is None:
+            return "break"
+        content_height = max(1, bounds[3] - bounds[1])
+        viewport_height = max(1, self.main_scroll_canvas.winfo_height())
+        max_offset = max(0, content_height - viewport_height)
+        current_offset = self.main_scroll_canvas.yview()[0] * content_height
+        next_offset = max(0.0, min(max_offset, current_offset + pixel_delta))
+        self.main_scroll_canvas.yview_moveto(next_offset / content_height)
+        return "break"
 
     def _draw_title(self, _event: tk.Event | None = None) -> None:
         self.title_canvas.delete("all")
@@ -602,32 +652,18 @@ class FocusTreeApp:
         if not bbox:
             return
         x = width / 2 - self.title_font.measure("focus tree") / 2
-        t_center = x + self.title_font.measure("focus ") + self.title_font.measure("t") * 0.55
-        stem_top = bbox[1] + 2
-        # A tiny sprout grows from the top of the letter "t".
-        self.title_canvas.create_line(
-            t_center, stem_top + 7, t_center + 1, stem_top - 3,
-            fill=GREEN, width=1.8, capstyle="round",
+        t_center = (
+            x
+            + self.title_font.measure("focus ")
+            + self.title_font.measure("t") * 0.55
         )
-        self.title_canvas.create_line(
-            t_center + 1, stem_top + 2, t_center - 5, stem_top - 3,
-            fill=GREEN, width=1.4, capstyle="round",
-        )
-        self.title_canvas.create_line(
-            t_center + 1, stem_top, t_center + 6, stem_top - 5,
-            fill=GREEN, width=1.4, capstyle="round",
-        )
-        self.title_canvas.create_oval(
-            t_center - 9, stem_top - 7, t_center - 3, stem_top - 1,
-            fill=GREEN_MID, outline="",
-        )
-        self.title_canvas.create_oval(
-            t_center + 4, stem_top - 9, t_center + 10, stem_top - 3,
-            fill=GREEN_MID, outline="",
-        )
-        self.title_canvas.create_oval(
-            t_center - 1, stem_top - 6, t_center + 4, stem_top - 1,
-            fill=GREEN, outline="",
+        logo_image = render_branch_artwork(30, 28, 4)
+        self._title_tree_photo = ImageTk.PhotoImage(logo_image, master=self.root)
+        self.title_canvas.create_image(
+            t_center,
+            bbox[1] + 20,
+            image=self._title_tree_photo,
+            anchor="s",
         )
 
     def _build_goal_section(self) -> None:
@@ -682,15 +718,26 @@ class FocusTreeApp:
         )
         self.save_goal_button.pack(side="left")
 
+        progress_summary = tk.Frame(parent, bg=SURFACE)
+        progress_summary.pack(fill="x", pady=(9, 0))
         self.goal_percent_label = tk.Label(
-            parent,
+            progress_summary,
             text="0%",
             bg=SURFACE,
             fg=GREEN,
             font=("Helvetica", 13, "bold"),
+            anchor="w",
+        )
+        self.goal_percent_label.pack(side="left")
+        self.today_focus_label = tk.Label(
+            progress_summary,
+            text="0 мин",
+            bg=SURFACE,
+            fg=TEXT,
+            font=("Helvetica", 11, "bold"),
             anchor="e",
         )
-        self.goal_percent_label.pack(fill="x", pady=(7, 0))
+        self.today_focus_label.pack(side="right")
 
         self.goal_bar = tk.Canvas(
             parent, height=14, bg=SURFACE, highlightthickness=0, bd=0
@@ -701,7 +748,7 @@ class FocusTreeApp:
     def _arrange_goal_header(self, event: tk.Event) -> None:
         if not hasattr(self, "goal_controls"):
             return
-        mode = "stacked" if event.width < 520 else "inline"
+        mode = "stacked" if event.width < 410 else "inline"
         if getattr(self, "_goal_header_mode", None) == mode:
             return
         self._goal_header_mode = mode
@@ -714,22 +761,7 @@ class FocusTreeApp:
             self.goal_title_label.pack(side="left", anchor="center")
             self.goal_controls.pack(side="right", anchor="center")
 
-    def _arrange_timer_buttons(self, event: tk.Event) -> None:
-        if not hasattr(self, "start_button"):
-            return
-        mode = "stacked" if event.width < 470 else "inline"
-        if getattr(self, "_timer_button_mode", None) == mode:
-            return
-        self._timer_button_mode = mode
-        buttons = (self.start_button, self.pause_button, self.finish_button)
-        for button in buttons:
-            button.pack_forget()
-        if mode == "stacked":
-            for button in buttons:
-                button.pack(side="top", pady=4)
-        else:
-            for button in buttons:
-                button.pack(side="left", padx=5)
+
 
     def _build_tree_section(self) -> None:
         parent = self._section_parent
@@ -737,7 +769,7 @@ class FocusTreeApp:
         header.pack(fill="x", pady=(0, 8))
         tk.Label(
             header,
-            text="ТВОЁ ДЕРЕВО",
+            text="FOCUS TREE",
             bg=SURFACE,
             fg=MUTED,
             font=("Helvetica", 9, "bold"),
@@ -753,7 +785,7 @@ class FocusTreeApp:
 
         self.tree_canvas = tk.Canvas(
             parent,
-            height=134,
+            height=190,
             bg=SURFACE,
             highlightthickness=0,
             bd=0,
@@ -763,12 +795,12 @@ class FocusTreeApp:
 
         self.tree_progress_bar = tk.Canvas(
             parent,
-            height=9,
+            height=10,
             bg=SURFACE,
             highlightthickness=0,
             bd=0,
         )
-        self.tree_progress_bar.pack(fill="x", pady=(6, 5))
+        self.tree_progress_bar.pack(fill="x", pady=(7, 5))
         self.tree_progress_label = tk.Label(
             parent,
             text="Рост дерева: 0 мин из 8 ч",
@@ -779,7 +811,7 @@ class FocusTreeApp:
         self.tree_progress_label.pack()
 
         actions = tk.Frame(parent, bg=SURFACE)
-        actions.pack(pady=(10, 0))
+        actions.pack(anchor="center", pady=(11, 0))
         self.collect_tree_button = RoundedButton(
             actions,
             "Забрать дерево",
@@ -805,107 +837,30 @@ class FocusTreeApp:
         )
         self.collection_button.pack(side="left", padx=5)
         self._tree_drawn_stage: str | None = None
+        self._tree_drawn_depth: int | None = None
 
     def _draw_tree(self, _event: tk.Event | None = None) -> None:
         if not hasattr(self, "tree_canvas"):
             return
         canvas = self.tree_canvas
         canvas.delete("all")
+        canvas._pill_images = []
         width = max(1, canvas.winfo_width())
         height = max(1, canvas.winfo_height())
-        canvas.create_polygon(
-            rounded_points(1, 1, width - 1, height - 1, 16),
-            smooth=True,
-            splinesteps=18,
-            fill="#F7FAF5",
-            outline="#EDF2E9",
+        draw_pill(
+            canvas, 1, 1, width - 1, height - 1, "#F7FAF5",
+            "tree_background", outline="#EDF2E9", outline_width=1,
         )
-        cx = width / 2
-        ground = height - 16
-        canvas.create_line(
-            cx - 115, ground, cx + 115, ground,
-            fill="#C7D8C4", width=2, capstyle="round"
+        splits = getattr(self, "_tree_split_depth", 0)
+        artwork = render_branch_artwork(
+            max(80, min(width - 36, 300)),
+            max(100, height - 12),
+            splits,
         )
-        stage = getattr(self, "_tree_display_stage", self.storage.tree_stage())
-        if stage == "sprout":
-            canvas.create_line(
-                cx, ground - 2, cx + 1, ground - 38,
-                fill="#7A6847", width=4, capstyle="round"
-            )
-            canvas.create_oval(
-                cx - 24, ground - 48, cx - 1, ground - 31,
-                fill="#8EAD8F", outline=""
-            )
-            canvas.create_oval(
-                cx + 1, ground - 58, cx + 25, ground - 39,
-                fill="#719978", outline=""
-            )
-            canvas.create_oval(
-                cx - 4, ground - 39, cx + 5, ground - 30,
-                fill="#557B5E", outline=""
-            )
-        elif stage == "young":
-            canvas.create_polygon(
-                cx - 5, ground, cx - 4, ground - 68,
-                cx + 5, ground - 68, cx + 7, ground,
-                fill="#866E4C", outline=""
-            )
-            canvas.create_line(
-                cx, ground - 44, cx - 25, ground - 70,
-                fill="#866E4C", width=5, capstyle="round"
-            )
-            canvas.create_line(
-                cx + 1, ground - 48, cx + 26, ground - 75,
-                fill="#866E4C", width=5, capstyle="round"
-            )
-            for dx, dy, radius, color in (
-                (-32, -77, 25, "#8EAD8F"),
-                (0, -94, 30, "#719978"),
-                (31, -78, 25, "#9BB89A"),
-                (-2, -66, 25, "#83A985"),
-            ):
-                canvas.create_oval(
-                    cx + dx - radius, ground + dy - radius,
-                    cx + dx + radius, ground + dy + radius,
-                    fill=color, outline=""
-                )
-        else:
-            canvas.create_polygon(
-                cx - 9, ground, cx - 7, ground - 70,
-                cx - 2, ground - 84, cx + 5, ground - 84,
-                cx + 8, ground - 69, cx + 11, ground,
-                fill="#806849", outline=""
-            )
-            canvas.create_line(
-                cx, ground - 45, cx - 39, ground - 68,
-                fill="#806849", width=8, capstyle="round"
-            )
-            canvas.create_line(
-                cx + 2, ground - 50, cx + 40, ground - 73,
-                fill="#806849", width=8, capstyle="round"
-            )
-            canvas.create_line(
-                cx, ground - 64, cx - 21, ground - 88,
-                fill="#806849", width=6, capstyle="round"
-            )
-            canvas.create_line(
-                cx + 3, ground - 66, cx + 24, ground - 90,
-                fill="#806849", width=6, capstyle="round"
-            )
-            for dx, dy, radius, color in (
-                (-45, -58, 24, "#8EAD8F"),
-                (-25, -81, 25, "#719978"),
-                (0, -91, 27, "#82A883"),
-                (28, -81, 26, "#9BB89A"),
-                (48, -58, 23, "#789C79"),
-                (-7, -62, 29, "#6F9675"),
-                (24, -61, 27, "#88A984"),
-            ):
-                canvas.create_oval(
-                    cx + dx - radius, ground + dy - radius,
-                    cx + dx + radius, ground + dy + radius,
-                    fill=color, outline=""
-                )
+        self._tree_photo = ImageTk.PhotoImage(artwork, master=self.root)
+        canvas.create_image(
+            width / 2, height - 5, image=self._tree_photo, anchor="s"
+        )
 
     def _refresh_tree(self) -> None:
         growth = self.storage.tree_growth_seconds()
@@ -918,6 +873,7 @@ class FocusTreeApp:
             else "sprout"
         )
         self._tree_display_stage = stage
+        self._tree_split_depth = tree_split_depth(growth)
         stage_names = {
             "sprout": "Росток",
             "young": "Молодое дерево",
@@ -929,8 +885,12 @@ class FocusTreeApp:
         )
         self._tree_fill_ratio = min(1.0, growth / (8 * 60 * 60))
         self._draw_tree_progress()
-        if stage != self._tree_drawn_stage:
+        if (
+            stage != self._tree_drawn_stage
+            or self._tree_split_depth != self._tree_drawn_depth
+        ):
             self._tree_drawn_stage = stage
+            self._tree_drawn_depth = self._tree_split_depth
             self._draw_tree()
         self.collect_tree_button.set_state(
             "normal" if stage == "mature" else "disabled"
@@ -1117,9 +1077,8 @@ class FocusTreeApp:
         self.status_label.pack(pady=(7, 17))
 
         buttons = tk.Frame(parent, bg=SURFACE)
-        buttons.pack(fill="x")
+        buttons.pack(anchor="center")
         self.timer_buttons = buttons
-        buttons.bind("<Configure>", self._arrange_timer_buttons)
         self.start_button = RoundedButton(
             buttons, "Начать фокус", self.start_or_resume, width=150, height=42
         )
@@ -1147,41 +1106,21 @@ class FocusTreeApp:
         )
         self.finish_button.pack(side="left", padx=5)
 
-    def _build_totals_section(self) -> None:
-        parent = self._section_parent
-        today_frame = tk.Frame(parent, bg=SURFACE)
-        today_frame.pack(fill="x")
-        tk.Label(
-            today_frame,
-            text="ФОКУС ЗА СЕГОДНЯ",
-            bg=SURFACE,
-            fg=MUTED,
-            font=("Helvetica", 9, "bold"),
-        ).pack()
-        self.today_focus_label = tk.Label(
-            today_frame,
-            text="0 мин",
-            bg=SURFACE,
-            fg=TEXT,
-            font=("Helvetica", 20, "bold"),
-        )
-        self.today_focus_label.pack(pady=(5, 0))
+
 
     def _draw_card(self, event: tk.Event) -> None:
         width = max(1, int(event.width))
         height = max(1, int(event.height))
         self.card_canvas.delete("card_background")
-        self.card_canvas.create_polygon(
-            rounded_points(1, 1, width - 1, height - 1, 24),
-            smooth=True,
-            splinesteps=24,
-            fill=SURFACE,
-            outline=BORDER,
-            width=1,
-            tags="card_background",
+        self.card_canvas._pill_images = []
+        draw_pill(
+            self.card_canvas, 1, 1, width - 1, height - 1, SURFACE,
+            "card_background", outline=BORDER, outline_width=1,
         )
         self.card_canvas.tag_lower("card_background")
-        self.card_canvas.itemconfigure(self.card_window, width=max(1, width - 32))
+        self.card_canvas.itemconfigure(
+            self.card_window, width=max(1, width - 32)
+        )
 
     def _update_card_height(self) -> None:
         self.card_content.update_idletasks()
@@ -1289,6 +1228,7 @@ class FocusTreeApp:
         today_seconds = self._today_seconds(elapsed)
         percent = int(today_seconds * 100 / goal_seconds) if goal_seconds else 0
         self.goal_percent_label.configure(text=f"{percent}%")
+        self.today_focus_label.configure(text=format_short_duration(today_seconds))
         self._goal_fill_ratio = min(1.0, today_seconds / goal_seconds) if goal_seconds else 0
         self._draw_goal_progress()
 
@@ -1297,25 +1237,42 @@ class FocusTreeApp:
         height = max(1, self.goal_bar.winfo_height())
         self.goal_bar.delete("progress")
         self.goal_bar.delete("shimmer")
-        draw_pill(self.goal_bar, 0, 0, width, height, BAR_BACKGROUND, "progress")
-        fill_width = width * getattr(self, "_goal_fill_ratio", 0.0)
+        self.goal_bar._pill_images = []
+        inset = 1
+        draw_pill(
+            self.goal_bar, inset, inset, width - inset, height - inset,
+            BAR_BACKGROUND, "progress",
+        )
+        ratio = max(0.0, min(1.0, getattr(self, "_goal_fill_ratio", 0.0)))
+        inner_width = max(0.0, width - 2 * inset)
+        inner_height = max(1.0, height - 2 * inset)
+        fill_width = inner_width * ratio
         if fill_width > 0:
+            fill_width = min(inner_width, max(inner_height, fill_width))
             draw_pill(
-                self.goal_bar, 0, 0, max(min(height, fill_width), fill_width),
-                height, BAR_FILL, "progress"
+                self.goal_bar,
+                inset,
+                inset,
+                inset + fill_width,
+                height - inset,
+                BAR_FILL,
+                "progress",
             )
 
     def _draw_shimmer(self, step: int) -> None:
         if not self.root.winfo_exists():
+            self._shimmer_active = False
             return
         self._draw_goal_progress()
         width = max(1, self.goal_bar.winfo_width())
         height = max(1, self.goal_bar.winfo_height())
         fill_width = width * self._goal_fill_ratio
+        frames = 42
         if fill_width >= height * 1.5:
-            segment_width = max(5, height * 0.75)
+            segment_width = max(8, height * 1.8)
             travel = max(0.0, fill_width - segment_width)
-            x = travel * step / 7
+            progress = step / max(1, frames - 1)
+            x = travel * progress
             draw_pill(
                 self.goal_bar,
                 x,
@@ -1325,11 +1282,11 @@ class FocusTreeApp:
                 "#A9C3A6",
                 "shimmer",
             )
-        if step < 7:
-            self.root.after(95, lambda: self._draw_shimmer(step + 1))
+        if step < frames - 1:
+            self.root.after(33, lambda: self._draw_shimmer(step + 1))
         else:
             self._shimmer_active = False
-            self.root.after(16000, self._schedule_subtle_animation)
+            self.root.after(3500, self._schedule_subtle_animation)
 
     def _schedule_subtle_animation(self) -> None:
         if not self.root.winfo_exists() or self._shimmer_active:
@@ -1365,12 +1322,6 @@ class FocusTreeApp:
         self.start_button.set_state("disabled" if self.timer.is_running else "normal")
         self.pause_button.set_state("normal" if self.timer.is_running else "disabled")
         self.finish_button.set_state("normal" if self.session_id is not None else "disabled")
-
-        live_delta = 0
-        if self.session_id is not None and self.timer.is_running:
-            live_delta = max(0, elapsed - self.session_saved_seconds)
-        today_seconds = self.storage.daily_focus_seconds() + live_delta
-        self.today_focus_label.configure(text=format_short_duration(today_seconds))
 
     def _tick(self) -> None:
         self._refresh_view()
@@ -1448,13 +1399,15 @@ class FocusTreeApp:
 
         def draw_panel(event: tk.Event) -> None:
             panel_shell.delete("panel_background")
-            panel_shell.create_polygon(
-                rounded_points(1, 1, event.width - 1, event.height - 1, 22),
-                smooth=True, splinesteps=22, fill=SURFACE, outline=BORDER,
-                width=1, tags="panel_background",
+            panel_shell._pill_images = []
+            draw_pill(
+                panel_shell, 1, 1, event.width - 1, event.height - 1,
+                SURFACE, "panel_background", outline=BORDER, outline_width=1,
             )
             panel_shell.tag_lower("panel_background")
-            panel_shell.itemconfigure(panel_window, width=max(1, event.width - 28))
+            panel_shell.itemconfigure(
+                panel_window, width=max(1, event.width - 28)
+            )
 
         panel_shell.bind("<Configure>", draw_panel)
 
@@ -1660,6 +1613,7 @@ class FocusTreeApp:
         width = max(1, self.weekly_goal_progress.winfo_width())
         height = max(1, self.weekly_goal_progress.winfo_height())
         self.weekly_goal_progress.delete("all")
+        self.weekly_goal_progress._pill_images = []
         draw_pill(self.weekly_goal_progress, 0, 0, width, height, BAR_BACKGROUND)
         fill_width = width * getattr(self, "weekly_goal_ratio", 0.0)
         if fill_width > 0:
@@ -1671,6 +1625,7 @@ class FocusTreeApp:
         width = max(1, self.stability_bar.winfo_width())
         height = max(1, self.stability_bar.winfo_height())
         self.stability_bar.delete("all")
+        self.stability_bar._pill_images = []
         draw_pill(self.stability_bar, 0, 0, width, height, BAR_BACKGROUND)
         fill_width = width * getattr(self, "stability_ratio", 0.0)
         if fill_width > 0:
@@ -1681,13 +1636,14 @@ class FocusTreeApp:
             return
         canvas = self.week_chart
         canvas.delete("all")
+        canvas._pill_images = []
         width = max(1, canvas.winfo_width())
         height = max(1, canvas.winfo_height())
-        canvas.create_polygon(
-            rounded_points(1, 1, width - 1, height - 1, 12),
-            smooth=True, splinesteps=18, fill="#FBFCF9", outline=BORDER,
-            width=1, tags="chart_background",
+        draw_pill(
+            canvas, 1, 1, width - 1, height - 1, "#FBFCF9",
+            "chart_background", outline=BORDER, outline_width=1,
         )
+
         days = self.storage.weekly_stats(self.stats_week_start)
         max_value = max(
             [int(d["goal_seconds"]) for d in days]
