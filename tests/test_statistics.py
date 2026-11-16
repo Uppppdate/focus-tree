@@ -99,3 +99,75 @@ def test_clear_all_focus_time_removes_history_but_keeps_goal_preferences(tmp_pat
     assert storage.daily_goal_seconds() == 77 * 60
     assert storage.weekly_goal_seconds() == 21 * 60 * 60
     storage.close()
+
+
+
+def test_daily_goal_is_frozen_for_each_date_and_not_rewritten_by_tomorrow(tmp_path) -> None:
+    storage = FocusStorage(tmp_path / "focus.sqlite3")
+    today = date.today()
+    yesterday = today - timedelta(days=1)
+    tomorrow = today + timedelta(days=1)
+
+    storage.set_daily_goal_seconds(95 * 60, today)
+    assert storage.daily_goal_seconds(today) == 95 * 60
+
+    storage.set_daily_goal_seconds(140 * 60, tomorrow)
+    assert storage.daily_goal_seconds(today) == 95 * 60
+    assert storage.daily_goal_seconds(tomorrow) == 140 * 60
+    # A missing old-day snapshot must not inherit the newest setting.
+    assert storage.daily_goal_seconds(yesterday) == 4 * 60 * 60
+    storage.close()
+
+
+def test_tree_grows_only_from_newly_recorded_session_seconds(tmp_path) -> None:
+    storage = FocusStorage(tmp_path / "focus.sqlite3")
+    session_id = storage.create_session()
+    storage.save_progress(session_id, 120, "active")
+    storage.save_progress(session_id, 175, "active")
+    storage.save_progress(session_id, 240, "paused")
+
+    assert storage.tree_growth_seconds() == 240
+    assert storage.tree_stage() == "sprout"
+    storage.close()
+
+
+def test_tree_matures_at_eight_hours_and_can_be_collected(tmp_path) -> None:
+    storage = FocusStorage(tmp_path / "focus.sqlite3")
+    session_id = storage.create_session()
+    storage.save_progress(session_id, 8 * 60 * 60 + 600, "paused")
+
+    assert storage.tree_growth_seconds() == 8 * 60 * 60
+    assert storage.tree_stage() == "mature"
+    tree_id = storage.collect_mature_tree()
+    assert tree_id is not None
+    assert storage.tree_growth_seconds() == 0
+    assert storage.tree_stage() == "sprout"
+    assert len(storage.tree_collection()) == 1
+    assert storage.tree_collection()[0]["id"] == tree_id
+    assert storage.tree_collection()[0]["growth_seconds"] == 8 * 60 * 60
+    storage.close()
+
+
+def test_tree_cannot_be_collected_before_maturity(tmp_path) -> None:
+    storage = FocusStorage(tmp_path / "focus.sqlite3")
+    session_id = storage.create_session()
+    storage.save_progress(session_id, 7 * 60 * 60 + 59 * 60, "paused")
+
+    assert storage.collect_mature_tree() is None
+    assert storage.tree_collection() == []
+    storage.close()
+
+
+def test_clearing_focus_history_resets_current_tree_but_keeps_collection(tmp_path) -> None:
+    storage = FocusStorage(tmp_path / "focus.sqlite3")
+    session_id = storage.create_session()
+    storage.save_progress(session_id, 8 * 60 * 60, "paused")
+    storage.collect_mature_tree()
+
+    second_session = storage.create_session()
+    storage.save_progress(second_session, 90, "paused")
+    storage.clear_all_focus_time()
+
+    assert storage.tree_growth_seconds() == 0
+    assert len(storage.tree_collection()) == 1
+    storage.close()
