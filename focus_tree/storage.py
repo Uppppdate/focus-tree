@@ -1,17 +1,22 @@
-"""SQLite persistence for focus sessions, daily totals, and app settings."""
+"""SQLite persistence for Focus Tree sessions and focus statistics."""
 
 from __future__ import annotations
 
 import sqlite3
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
+from statistics import pstdev
 
 
 DEFAULT_DAILY_GOAL_SECONDS = 4 * 60 * 60
+DEFAULT_WEEKLY_GOAL_SECONDS = 20 * 60 * 60
+MIN_GOAL_SECONDS = 60
+MAX_DAILY_GOAL_SECONDS = 24 * 60 * 60
+MAX_WEEKLY_GOAL_SECONDS = 7 * 24 * 60 * 60
 
 
 class FocusStorage:
-    """Store resumable focus sessions and daily focus totals locally."""
+    """Store resumable sessions, per-day goals, weekly goals and statistics."""
 
     def __init__(self, database_path: str | Path) -> None:
         self.database_path = str(database_path)
@@ -50,8 +55,6 @@ class FocusStorage:
                 )
                 """
             )
-
-            # Additive migration from phase 1. Existing sessions are preserved.
             columns = {
                 row["name"]
                 for row in self._connection.execute(
@@ -81,13 +84,21 @@ class FocusStorage:
             )
             self._connection.execute(
                 """
+                CREATE TABLE IF NOT EXISTS daily_goals (
+                    focus_date TEXT PRIMARY KEY,
+                    goal_seconds INTEGER NOT NULL CHECK (goal_seconds > 0)
+                )
+                """
+            )
+            self._connection.execute(
+                """
                 CREATE TABLE IF NOT EXISTS app_settings (
                     setting_key TEXT PRIMARY KEY,
                     setting_value TEXT NOT NULL
                 )
                 """
             )
-            self._connection.execute("PRAGMA user_version = 2")
+            self._connection.execute("PRAGMA user_version = 3")
 
     def _get_setting(self, key: str, default: str | None = None) -> str | None:
         row = self._connection.execute(
@@ -111,7 +122,15 @@ class FocusStorage:
                 (key, str(value)),
             )
 
-    def daily_goal_seconds(self) -> int:
+    def daily_goal_seconds(self, focus_date: date | None = None) -> int:
+        selected_date = focus_date or self._now().date()
+        row = self._connection.execute(
+            "SELECT goal_seconds FROM daily_goals WHERE focus_date = ?",
+            (selected_date.isoformat(),),
+        ).fetchone()
+        if row is not None:
+            return int(row["goal_seconds"])
+
         raw_value = self._get_setting(
             "daily_goal_seconds", str(DEFAULT_DAILY_GOAL_SECONDS)
         )
@@ -119,14 +138,53 @@ class FocusStorage:
             value = int(raw_value or DEFAULT_DAILY_GOAL_SECONDS)
         except ValueError:
             value = DEFAULT_DAILY_GOAL_SECONDS
-        return min(24 * 60 * 60, max(30 * 60, value))
+        return min(MAX_DAILY_GOAL_SECONDS, max(MIN_GOAL_SECONDS, value))
 
-    def set_daily_goal_seconds(self, seconds: int) -> None:
-        value = min(24 * 60 * 60, max(30 * 60, int(seconds)))
-        self.set_setting("daily_goal_seconds", str(value))
+    def set_daily_goal_seconds(
+        self, seconds: int, focus_date: date | None = None
+    ) -> None:
+        """Save a free-form whole-minute daily goal for the selected date."""
+        value = min(
+            MAX_DAILY_GOAL_SECONDS,
+            max(MIN_GOAL_SECONDS, int(seconds)),
+        )
+        selected_date = focus_date or self._now().date()
+        with self._connection:
+            self._connection.execute(
+                """
+                INSERT INTO app_settings (setting_key, setting_value)
+                VALUES ('daily_goal_seconds', ?)
+                ON CONFLICT(setting_key)
+                DO UPDATE SET setting_value = excluded.setting_value
+                """,
+                (str(value),),
+            )
+            self._connection.execute(
+                """
+                INSERT INTO daily_goals (focus_date, goal_seconds)
+                VALUES (?, ?)
+                ON CONFLICT(focus_date)
+                DO UPDATE SET goal_seconds = excluded.goal_seconds
+                """,
+                (selected_date.isoformat(), value),
+            )
+
+    def weekly_goal_seconds(self) -> int:
+        raw_value = self._get_setting(
+            "weekly_goal_seconds", str(DEFAULT_WEEKLY_GOAL_SECONDS)
+        )
+        try:
+            value = int(raw_value or DEFAULT_WEEKLY_GOAL_SECONDS)
+        except ValueError:
+            value = DEFAULT_WEEKLY_GOAL_SECONDS
+        return min(MAX_WEEKLY_GOAL_SECONDS, max(MIN_GOAL_SECONDS, value))
+
+    def set_weekly_goal_seconds(self, seconds: int) -> None:
+        value = min(MAX_WEEKLY_GOAL_SECONDS, max(MIN_GOAL_SECONDS, int(seconds)))
+        self.set_setting("weekly_goal_seconds", str(value))
 
     def _backfill_legacy_daily_totals(self) -> None:
-        """Give phase-1 sessions a best-effort daily date without losing time."""
+        """Give older sessions a best-effort daily date without losing time."""
         if self._get_setting("daily_totals_backfill_v1") == "done":
             return
 
@@ -137,7 +195,6 @@ class FocusStorage:
             WHERE duration_seconds > 0
             """
         ).fetchall()
-
         totals: dict[str, int] = {}
         for row in rows:
             try:
@@ -173,7 +230,7 @@ class FocusStorage:
             )
 
     def recover_interrupted_session(self) -> None:
-        """Resume interrupted sessions as paused; never count app downtime."""
+        """Recover unfinished sessions as paused, excluding app downtime."""
         with self._connection:
             self._connection.execute(
                 """
@@ -194,7 +251,6 @@ class FocusStorage:
         ).fetchone()
 
     def create_session(self) -> int:
-        """Create a new unfinished session and return its database id."""
         now = self._now_iso()
         with self._connection:
             cursor = self._connection.execute(
@@ -228,11 +284,9 @@ class FocusStorage:
         """Attribute newly focused seconds to the local date(s) they span."""
         if seconds <= 0:
             return
-
         if not last_checkpoint_at:
             self._add_daily_seconds(now.date(), seconds)
             return
-
         try:
             start = datetime.fromisoformat(last_checkpoint_at).astimezone()
             end = now.astimezone()
@@ -240,7 +294,7 @@ class FocusStorage:
             self._add_daily_seconds(now.date(), seconds)
             return
 
-        wall_seconds = (end.timestamp() - start.timestamp())
+        wall_seconds = end.timestamp() - start.timestamp()
         if wall_seconds <= 0 or start.date() == end.date():
             self._add_daily_seconds(end.date(), seconds)
             return
@@ -261,16 +315,13 @@ class FocusStorage:
             self._add_daily_seconds(cursor.date(), share)
             remaining -= share
             cursor = midnight
-
         self._add_daily_seconds(end.date(), remaining)
 
     def save_progress(
         self, session_id: int, duration_seconds: int, status: str
     ) -> None:
-        """Checkpoint an unfinished session and increment its daily total."""
         if status not in {"active", "paused"}:
             raise ValueError("An unfinished session must be active or paused")
-
         now = self._now()
         with self._connection:
             row = self._connection.execute(
@@ -283,7 +334,6 @@ class FocusStorage:
             ).fetchone()
             if row is None:
                 raise ValueError(f"Open focus session {session_id} was not found")
-
             previous = int(row["duration_seconds"])
             current = max(previous, max(0, int(duration_seconds)))
             self._allocate_daily_delta(
@@ -307,7 +357,6 @@ class FocusStorage:
                 raise ValueError(f"Open focus session {session_id} was not found")
 
     def complete_session(self, session_id: int, duration_seconds: int) -> None:
-        """Complete a session and store any time since its last checkpoint."""
         now = self._now()
         with self._connection:
             row = self._connection.execute(
@@ -320,7 +369,6 @@ class FocusStorage:
             ).fetchone()
             if row is None:
                 raise ValueError(f"Open focus session {session_id} was not found")
-
             previous = int(row["duration_seconds"])
             current = max(previous, max(0, int(duration_seconds)))
             self._allocate_daily_delta(
@@ -339,7 +387,6 @@ class FocusStorage:
                 raise ValueError(f"Open focus session {session_id} was not found")
 
     def discard_empty_session(self, session_id: int) -> None:
-        """Remove an empty unfinished session (for example, an immediate stop)."""
         with self._connection:
             self._connection.execute(
                 """
@@ -354,8 +401,7 @@ class FocusStorage:
         selected_date = focus_date or self._now().date()
         row = self._connection.execute(
             """
-            SELECT duration_seconds
-            FROM daily_focus_totals
+            SELECT duration_seconds FROM daily_focus_totals
             WHERE focus_date = ?
             """,
             (selected_date.isoformat(),),
@@ -370,12 +416,76 @@ class FocusStorage:
         return int(row["total"])
 
     def all_recorded_focus_seconds(self) -> int:
-        """Return completed time plus the last saved unfinished time."""
         row = self._connection.execute(
             "SELECT COALESCE(SUM(duration_seconds), 0) AS total "
             "FROM focus_sessions"
         ).fetchone()
         return int(row["total"])
+
+    @staticmethod
+    def week_start(selected_date: date | None = None) -> date:
+        value = selected_date or date.today()
+        return value - timedelta(days=value.weekday())
+
+    def weekly_stats(self, week_start: date | None = None) -> list[dict[str, object]]:
+        """Return goal and recorded focus for each day, Monday through Sunday."""
+        start = self.week_start(week_start)
+        days: list[dict[str, object]] = []
+        for offset in range(7):
+            selected = start + timedelta(days=offset)
+            days.append(
+                {
+                    "date": selected,
+                    "focus_seconds": self.daily_focus_seconds(selected),
+                    "goal_seconds": self.daily_goal_seconds(selected),
+                }
+            )
+        return days
+
+    def current_streak(self, reference_date: date | None = None) -> int:
+        """Count consecutive calendar days with any recorded focus."""
+        cursor = reference_date or self._now().date()
+        if self.daily_focus_seconds(cursor) == 0:
+            cursor -= timedelta(days=1)
+        streak = 0
+        while self.daily_focus_seconds(cursor) > 0:
+            streak += 1
+            cursor -= timedelta(days=1)
+        return streak
+
+    def weekday_stability(
+        self,
+        week_start: date | None = None,
+        reference_date: date | None = None,
+    ) -> int | None:
+        """Return consistency (0–100) across elapsed weekdays in the chosen week.
+
+        The score is one minus the coefficient of variation. Weekdays with no
+        recorded focus count as zero; future weekdays are not included.
+        """
+        start = self.week_start(week_start)
+        today = reference_date or self._now().date()
+        last_day = min(start + timedelta(days=6), today)
+        values: list[float] = []
+        for offset in range(5):
+            selected = start + timedelta(days=offset)
+            if selected > last_day:
+                break
+            values.append(float(self.daily_focus_seconds(selected)))
+        if len(values) < 2:
+            return None
+        average = sum(values) / len(values)
+        if average <= 0:
+            return 0
+        coefficient = pstdev(values) / average
+        return max(0, min(100, round((1.0 - coefficient) * 100)))
+
+    def clear_all_focus_time(self) -> None:
+        """Clear recorded sessions and daily totals, retaining goal preferences."""
+        with self._connection:
+            self._connection.execute("DELETE FROM focus_sessions")
+            self._connection.execute("DELETE FROM daily_focus_totals")
+            self._connection.execute("DELETE FROM daily_goals")
 
     def close(self) -> None:
         self._connection.close()
