@@ -1,3 +1,4 @@
+import sqlite3
 from datetime import date, timedelta
 
 from focus_tree.storage import FocusStorage
@@ -171,4 +172,43 @@ def test_clearing_focus_history_resets_current_tree_but_keeps_collection(tmp_pat
 
     assert storage.tree_growth_seconds() == 0
     assert len(storage.tree_collection()) == 1
+    storage.close()
+
+
+def test_collected_tree_keeps_the_user_provided_name(tmp_path) -> None:
+    storage = FocusStorage(tmp_path / "focus.sqlite3")
+    session_id = storage.create_session()
+    storage.save_progress(session_id, 8 * 60 * 60, "paused")
+
+    tree_id = storage.collect_mature_tree("Дуб у озера")
+
+    assert tree_id is not None
+    assert storage.tree_collection()[0]["name"] == "Дуб у озера"
+    storage.close()
+
+
+def test_existing_tree_collection_rows_receive_default_names(tmp_path) -> None:
+    database = tmp_path / "legacy.sqlite3"
+    connection = sqlite3.connect(database)
+    connection.execute(
+        """
+        CREATE TABLE tree_collection (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            collected_at TEXT NOT NULL,
+            growth_seconds INTEGER NOT NULL
+        )
+        """
+    )
+    connection.execute(
+        """
+        INSERT INTO tree_collection (collected_at, growth_seconds)
+        VALUES ('2026-11-01T12:00:00+00:00', 28800)
+        """
+    )
+    connection.commit()
+    connection.close()
+
+    storage = FocusStorage(database)
+
+    assert storage.tree_collection()[0]["name"] == "Дерево №1"
     storage.close()
