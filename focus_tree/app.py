@@ -412,7 +412,7 @@ def render_tree_stage(width: int, height: int, stage: str, *, scale: int = 4) ->
             fill="#8EB47F",
         )
     elif stage == "young":
-        top = ground - height * 0.65
+        top = ground - height * 0.58
         trunk = [
             xy((cx - 7, ground)),
             xy((cx - 4, top + 5)),
@@ -431,7 +431,7 @@ def render_tree_stage(width: int, height: int, stage: str, *, scale: int = 4) ->
         canopy_cluster(cx - width * 0.07, top + height * 0.19, width * 0.12, height * 0.12, "#86AA7C")
         canopy_cluster(cx + width * 0.08, top + height * 0.18, width * 0.12, height * 0.12, "#70966A")
     else:
-        top = ground - height * 0.72
+        top = ground - height * 0.62
         trunk = [
             xy((cx - 11, ground)),
             xy((cx - 8, top + 8)),
