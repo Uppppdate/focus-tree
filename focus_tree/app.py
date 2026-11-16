@@ -505,9 +505,18 @@ class FocusTreeApp:
         )
 
     def _on_main_mousewheel(self, event: tk.Event) -> None:
-        if event.num == 4:
+        widget = event.widget
+        is_main_area = False
+        while widget is not None:
+            if widget == self.main_scroll_canvas:
+                is_main_area = True
+                break
+            widget = getattr(widget, "master", None)
+        if not is_main_area:
+            return
+        if getattr(event, "num", None) == 4:
             delta = -1
-        elif event.num == 5:
+        elif getattr(event, "num", None) == 5:
             delta = 1
         else:
             delta = -1 if event.delta > 0 else 1
@@ -692,14 +701,16 @@ class FocusTreeApp:
     def _arrange_goal_header(self, event: tk.Event) -> None:
         if not hasattr(self, "goal_controls"):
             return
-        if event.width < 520:
-            self.goal_title_label.pack_forget()
-            self.goal_controls.pack_forget()
+        mode = "stacked" if event.width < 520 else "inline"
+        if getattr(self, "_goal_header_mode", None) == mode:
+            return
+        self._goal_header_mode = mode
+        self.goal_title_label.pack_forget()
+        self.goal_controls.pack_forget()
+        if mode == "stacked":
             self.goal_title_label.pack(side="top", anchor="w")
             self.goal_controls.pack(side="top", anchor="w", pady=(6, 0))
         else:
-            self.goal_title_label.pack_forget()
-            self.goal_controls.pack_forget()
             self.goal_title_label.pack(side="left", anchor="center")
             self.goal_controls.pack(side="right", anchor="center")
 
@@ -709,7 +720,11 @@ class FocusTreeApp:
         buttons = (self.start_button, self.pause_button, self.finish_button)
         for button in buttons:
             button.pack_forget()
-        if event.width < 470:
+        mode = "stacked" if event.width < 470 else "inline"
+        if getattr(self, "_timer_button_mode", None) == mode:
+            return
+        self._timer_button_mode = mode
+        if mode == "stacked":
             for button in buttons:
                 button.pack(side="top", pady=4)
         else:
@@ -928,10 +943,35 @@ class FocusTreeApp:
         width = max(1, self.tree_progress_bar.winfo_width())
         height = max(1, self.tree_progress_bar.winfo_height())
         self.tree_progress_bar.delete("all")
-        draw_pill(self.tree_progress_bar, 0, 0, width, height, BAR_BACKGROUND)
-        fill_width = width * getattr(self, "_tree_fill_ratio", 0.0)
-        if fill_width > 0:
-            draw_pill(self.tree_progress_bar, 0, 0, fill_width, height, BAR_FILL)
+        # Paint a rounded track, then keep the moving fill inset inside it.
+        inset = 1
+        draw_pill(
+            self.tree_progress_bar,
+            inset,
+            inset,
+            max(inset + 1, width - inset),
+            max(inset + 1, height - inset),
+            BAR_BACKGROUND,
+        )
+        ratio = max(0.0, min(1.0, getattr(self, "_tree_fill_ratio", 0.0)))
+        inner_width = max(0.0, width - 2 * inset)
+        progress_width = inner_width * ratio
+        if progress_width <= 0:
+            return
+
+        inner_height = max(1.0, height - 2 * inset)
+        # At the very beginning use a rounded dot instead of a flat hairline.
+        progress_width = min(inner_width, max(inner_height, progress_width))
+        right = inset + progress_width
+        draw_pill(
+            self.tree_progress_bar,
+            inset,
+            inset,
+            right,
+            height - inset,
+            BAR_FILL,
+            "tree_progress_fill",
+        )
 
     def collect_tree(self) -> None:
         tree_id = self.storage.collect_mature_tree()
@@ -1146,12 +1186,14 @@ class FocusTreeApp:
     def _update_card_height(self) -> None:
         self.card_content.update_idletasks()
         self.card_canvas.configure(height=self.card_content.winfo_reqheight() + 34)
+        if hasattr(self, "main_scroll_canvas"):
+            self.root.after_idle(self._update_main_scrollregion)
 
     def _on_window_resize(self, event: tk.Event) -> None:
         if event.widget is self.root and hasattr(self, "quote_label"):
-            self.quote_label.configure(wraplength=max(360, event.width - 90))
+            self.quote_label.configure(wraplength=max(220, event.width - 70))
             if hasattr(self, "status_label"):
-                self.status_label.configure(wraplength=max(350, event.width - 150))
+                self.status_label.configure(wraplength=max(220, event.width - 90))
 
     def save_daily_goal(self) -> None:
         try:
