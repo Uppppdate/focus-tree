@@ -1066,7 +1066,7 @@ class FocusTreeApp:
         # The screenshot shows the trunk ~2 px left and ~7 px below the
         # upper centre of the t stem. Move right 2 px and up 7 px.
         self.title_canvas.create_image(
-            t_center - 1.5,
+            t_center - 0.5,
             bbox[1] + 10,
             image=self._title_tree_photo,
             anchor="s",
