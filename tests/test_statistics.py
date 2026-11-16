@@ -159,7 +159,7 @@ def test_tree_cannot_be_collected_before_maturity(tmp_path) -> None:
     storage.close()
 
 
-def test_clearing_focus_history_resets_current_tree_but_keeps_collection(tmp_path) -> None:
+def test_clearing_focus_history_resets_all_time_stats_and_tree_collection(tmp_path) -> None:
     storage = FocusStorage(tmp_path / "focus.sqlite3")
     session_id = storage.create_session()
     storage.save_progress(session_id, 8 * 60 * 60, "paused")
@@ -171,7 +171,9 @@ def test_clearing_focus_history_resets_current_tree_but_keeps_collection(tmp_pat
     storage.clear_all_focus_time()
 
     assert storage.tree_growth_seconds() == 0
-    assert len(storage.tree_collection()) == 1
+    assert storage.tree_collection() == []
+    assert storage.all_recorded_focus_seconds() == 0
+    assert storage.daily_focus_seconds() == 0
     storage.close()
 
 
