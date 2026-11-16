@@ -366,6 +366,8 @@ class FocusTreeApp:
         self._goal_fill_ratio = 0.0
         self._shimmer_active = False
         self._stats_window: tk.Toplevel | None = None
+        self._collection_window: tk.Toplevel | None = None
+        self._displayed_date = date.today()
 
         self._build_interface()
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
@@ -637,7 +639,7 @@ class FocusTreeApp:
             cx - 115, ground, cx + 115, ground,
             fill="#C7D8C4", width=2, capstyle="round"
         )
-        stage = self.storage.tree_stage()
+        stage = getattr(self, "_tree_display_stage", self.storage.tree_stage())
         if stage == "sprout":
             canvas.create_line(
                 cx, ground - 2, cx + 1, ground - 38,
@@ -720,7 +722,15 @@ class FocusTreeApp:
 
     def _refresh_tree(self) -> None:
         growth = self.storage.tree_growth_seconds()
-        stage = self.storage.tree_stage()
+        if self.session_id is not None and self.timer.is_running:
+            growth += max(0, self.timer.elapsed_seconds() - self.session_saved_seconds)
+        growth = min(8 * 60 * 60, growth)
+        stage = (
+            "mature" if growth >= 8 * 60 * 60
+            else "young" if growth >= 2 * 60 * 60
+            else "sprout"
+        )
+        self._tree_display_stage = stage
         stage_names = {
             "sprout": "Росток",
             "young": "Молодое дерево",
@@ -738,9 +748,9 @@ class FocusTreeApp:
         self.collect_tree_button.set_state(
             "normal" if stage == "mature" else "disabled"
         )
-        self.collection_button.set_text(
-            f"Коллекция · {len(self.storage.tree_collection())}"
-        )
+        collection_text = f"Коллекция · {len(self.storage.tree_collection())}"
+        if self.collection_button.label != collection_text:
+            self.collection_button.set_text(collection_text)
 
     def _draw_tree_progress(self, _event: tk.Event | None = None) -> None:
         width = max(1, self.tree_progress_bar.winfo_width())
@@ -986,6 +996,7 @@ class FocusTreeApp:
             if minutes < 1 or minutes > 1440:
                 raise ValueError("Введите цель от 1 до 1440 минут.")
             self.storage.set_daily_goal_seconds(minutes * 60)
+            self.daily_goal_entry.entry.selection_clear()
             self.root.focus_set()
             self._status_override = "Цель на сегодня сохранена."
             self._refresh_view()
@@ -1124,8 +1135,12 @@ class FocusTreeApp:
     def _refresh_view(self) -> None:
         elapsed = self.timer.elapsed_seconds()
         self.timer_label.configure(text=format_duration(elapsed))
-        self.date_label.configure(text=format_day(date.today()))
-        self.daily_goal_entry_value = str(self.storage.daily_goal_seconds() // 60)
+        current_date = date.today()
+        self.date_label.configure(text=format_day(current_date))
+        if current_date != self._displayed_date:
+            self._displayed_date = current_date
+            self.daily_goal_entry_value = str(self.storage.daily_goal_seconds() // 60)
+            self.daily_goal_entry.set_value(self.daily_goal_entry_value)
         self._refresh_goal(elapsed)
         self._refresh_tree()
 
@@ -1381,7 +1396,9 @@ class FocusTreeApp:
             if minutes < 1 or minutes > 10080:
                 raise ValueError("Введите цель от 1 до 10080 минут.")
             self.storage.set_weekly_goal_seconds(minutes * 60)
-            self.root.focus_set()
+            self.weekly_goal_entry.entry.selection_clear()
+            if self._stats_window is not None:
+                self._stats_window.focus_set()
             self._refresh_statistics()
         except ValueError as exc:
             messagebox.showwarning("Цель на неделю", str(exc), parent=self._stats_window)
