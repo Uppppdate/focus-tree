@@ -65,6 +65,8 @@ class FocusTreeApp:
 
         self._build_interface()
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
+        if sys.platform == "darwin":
+            self.root.createcommand("tk::mac::Quit", self.on_close)
         self._refresh_view()
         self._tick()
         self._schedule_checkpoint()
