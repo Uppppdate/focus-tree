@@ -1,2 +1,5 @@
-# Focus Tree runtime uses only the Python standard library.
-# Optional development dependency for tests: pytest
+# Runtime dependency for antialiased Tkinter controls and progress bars.
+Pillow>=10.0
+
+# Optional development dependency for tests.
+pytest>=8.0
