@@ -13,6 +13,8 @@ DEFAULT_WEEKLY_GOAL_SECONDS = 20 * 60 * 60
 MIN_GOAL_SECONDS = 60
 MAX_DAILY_GOAL_SECONDS = 24 * 60 * 60
 MAX_WEEKLY_GOAL_SECONDS = 7 * 24 * 60 * 60
+TREE_MATURE_SECONDS = 8 * 60 * 60
+TREE_YOUNG_SECONDS = 2 * 60 * 60
 
 
 class FocusStorage:
@@ -31,6 +33,8 @@ class FocusStorage:
         self._create_schema()
         self._backfill_legacy_daily_totals()
         self.recover_interrupted_session()
+        # Snapshot the active day's goal before a future day can change it.
+        self.daily_goal_seconds()
 
     @staticmethod
     def _now() -> datetime:
@@ -98,7 +102,31 @@ class FocusStorage:
                 )
                 """
             )
-            self._connection.execute("PRAGMA user_version = 3")
+            self._connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS tree_state (
+                    id INTEGER PRIMARY KEY CHECK (id = 1),
+                    growth_seconds INTEGER NOT NULL DEFAULT 0
+                        CHECK (growth_seconds >= 0)
+                )
+                """
+            )
+            self._connection.execute(
+                """
+                INSERT OR IGNORE INTO tree_state (id, growth_seconds)
+                VALUES (1, 0)
+                """
+            )
+            self._connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS tree_collection (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    collected_at TEXT NOT NULL,
+                    growth_seconds INTEGER NOT NULL
+                )
+                """
+            )
+            self._connection.execute("PRAGMA user_version = 4")
 
     def _get_setting(self, key: str, default: str | None = None) -> str | None:
         row = self._connection.execute(
@@ -122,15 +150,7 @@ class FocusStorage:
                 (key, str(value)),
             )
 
-    def daily_goal_seconds(self, focus_date: date | None = None) -> int:
-        selected_date = focus_date or self._now().date()
-        row = self._connection.execute(
-            "SELECT goal_seconds FROM daily_goals WHERE focus_date = ?",
-            (selected_date.isoformat(),),
-        ).fetchone()
-        if row is not None:
-            return int(row["goal_seconds"])
-
+    def _current_daily_goal_default(self) -> int:
         raw_value = self._get_setting(
             "daily_goal_seconds", str(DEFAULT_DAILY_GOAL_SECONDS)
         )
@@ -140,25 +160,56 @@ class FocusStorage:
             value = DEFAULT_DAILY_GOAL_SECONDS
         return min(MAX_DAILY_GOAL_SECONDS, max(MIN_GOAL_SECONDS, value))
 
+    def daily_goal_seconds(self, focus_date: date | None = None) -> int:
+        """Return the immutable goal recorded for the selected date.
+
+        First access freezes today's value in daily_goals. A past date without
+        a snapshot uses the original default rather than a newer preference.
+        Future dates preview the most recently selected daily goal.
+        """
+        today = self._now().date()
+        selected_date = focus_date or today
+        row = self._connection.execute(
+            "SELECT goal_seconds FROM daily_goals WHERE focus_date = ?",
+            (selected_date.isoformat(),),
+        ).fetchone()
+        if row is not None:
+            return int(row["goal_seconds"])
+
+        if selected_date == today:
+            value = self._current_daily_goal_default()
+            with self._connection:
+                self._connection.execute(
+                    """
+                    INSERT OR IGNORE INTO daily_goals (focus_date, goal_seconds)
+                    VALUES (?, ?)
+                    """,
+                    (selected_date.isoformat(), value),
+                )
+            return value
+        if selected_date > today:
+            return self._current_daily_goal_default()
+        return DEFAULT_DAILY_GOAL_SECONDS
+
     def set_daily_goal_seconds(
         self, seconds: int, focus_date: date | None = None
     ) -> None:
-        """Save a free-form whole-minute daily goal for the selected date."""
-        value = min(
-            MAX_DAILY_GOAL_SECONDS,
-            max(MIN_GOAL_SECONDS, int(seconds)),
-        )
-        selected_date = focus_date or self._now().date()
+        """Save an independently stored whole-minute goal for one date."""
+        value = min(MAX_DAILY_GOAL_SECONDS, max(MIN_GOAL_SECONDS, int(seconds)))
+        today = self._now().date()
+        selected_date = focus_date or today
         with self._connection:
-            self._connection.execute(
-                """
-                INSERT INTO app_settings (setting_key, setting_value)
-                VALUES ('daily_goal_seconds', ?)
-                ON CONFLICT(setting_key)
-                DO UPDATE SET setting_value = excluded.setting_value
-                """,
-                (str(value),),
-            )
+            # Update the carry-forward preference only for today or a future day.
+            if selected_date >= today:
+                self._connection.execute(
+                    """
+                    INSERT INTO app_settings (setting_key, setting_value)
+                    VALUES ('daily_goal_seconds', ?)
+                    ON CONFLICT(setting_key)
+                    DO UPDATE SET setting_value = excluded.setting_value
+                    """,
+                    (str(value),),
+                )
             self._connection.execute(
                 """
                 INSERT INTO daily_goals (focus_date, goal_seconds)
@@ -284,6 +335,7 @@ class FocusStorage:
         """Attribute newly focused seconds to the local date(s) they span."""
         if seconds <= 0:
             return
+        self._add_tree_growth(seconds)
         if not last_checkpoint_at:
             self._add_daily_seconds(now.date(), seconds)
             return
@@ -397,17 +449,64 @@ class FocusStorage:
                 (session_id,),
             )
 
-    def daily_focus_seconds(self, focus_date: date | None = None) -> int:
-        selected_date = focus_date or self._now().date()
-        row = self._connection.execute(
+    def _add_tree_growth(self, seconds: int) -> None:
+        if seconds <= 0:
+            return
+        self._connection.execute(
             """
-            SELECT duration_seconds FROM daily_focus_totals
-            WHERE focus_date = ?
+            UPDATE tree_state
+            SET growth_seconds = MIN(?, growth_seconds + ?)
+            WHERE id = 1
             """,
-            (selected_date.isoformat(),),
-        ).fetchone()
-        return int(row["duration_seconds"]) if row is not None else 0
+            (TREE_MATURE_SECONDS, int(seconds)),
+        )
 
+    def tree_growth_seconds(self) -> int:
+        row = self._connection.execute(
+            "SELECT growth_seconds FROM tree_state WHERE id = 1"
+        ).fetchone()
+        return int(row["growth_seconds"]) if row is not None else 0
+
+    def tree_stage(self) -> str:
+        growth = self.tree_growth_seconds()
+        if growth >= TREE_MATURE_SECONDS:
+            return "mature"
+        if growth >= TREE_YOUNG_SECONDS:
+            return "young"
+        return "sprout"
+
+    def collect_mature_tree(self) -> int | None:
+        """Collect an adult tree and reset progress for the next one."""
+        with self._connection:
+            row = self._connection.execute(
+                "SELECT growth_seconds FROM tree_state WHERE id = 1"
+            ).fetchone()
+            growth = int(row["growth_seconds"]) if row is not None else 0
+            if growth < TREE_MATURE_SECONDS:
+                return None
+            cursor = self._connection.execute(
+                """
+                INSERT INTO tree_collection (collected_at, growth_seconds)
+                VALUES (?, ?)
+                """,
+                (self._now_iso(), growth),
+            )
+            self._connection.execute(
+                "UPDATE tree_state SET growth_seconds = 0 WHERE id = 1"
+            )
+            return int(cursor.lastrowid)
+
+    def tree_collection(self) -> list[dict[str, object]]:
+        rows = self._connection.execute(
+            """
+            SELECT id, collected_at, growth_seconds
+            FROM tree_collection
+            ORDER BY id DESC
+            """
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    def daily_focus_seconds(self, focus_date: date | None = None) -> int:
     def completed_focus_seconds(self) -> int:
         row = self._connection.execute(
             "SELECT COALESCE(SUM(duration_seconds), 0) AS total "
@@ -486,6 +585,7 @@ class FocusStorage:
             self._connection.execute("DELETE FROM focus_sessions")
             self._connection.execute("DELETE FROM daily_focus_totals")
             self._connection.execute("DELETE FROM daily_goals")
+            self._connection.execute("UPDATE tree_state SET growth_seconds = 0 WHERE id = 1")
 
     def close(self) -> None:
         self._connection.close()
