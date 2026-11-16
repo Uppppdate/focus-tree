@@ -162,6 +162,7 @@ def test_clearing_focus_history_resets_current_tree_but_keeps_collection(tmp_pat
     storage = FocusStorage(tmp_path / "focus.sqlite3")
     session_id = storage.create_session()
     storage.save_progress(session_id, 8 * 60 * 60, "paused")
+    storage.complete_session(session_id, 8 * 60 * 60)
     storage.collect_mature_tree()
 
     second_session = storage.create_session()
