@@ -1117,7 +1117,7 @@ class FocusTreeApp:
         self.status_label.pack(pady=(7, 17))
 
         buttons = tk.Frame(parent, bg=SURFACE)
-        buttons.pack()
+        buttons.pack(fill="x")
         self.timer_buttons = buttons
         buttons.bind("<Configure>", self._arrange_timer_buttons)
         self.start_button = RoundedButton(
