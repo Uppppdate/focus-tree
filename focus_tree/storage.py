@@ -613,11 +613,12 @@ class FocusStorage:
         return max(0, min(100, round((1.0 - coefficient) * 100)))
 
     def clear_all_focus_time(self) -> None:
-        """Clear recorded sessions and daily totals, retaining goal preferences."""
+        """Clear all recorded focus history and collected trees, retaining goal preferences."""
         with self._connection:
             self._connection.execute("DELETE FROM focus_sessions")
             self._connection.execute("DELETE FROM daily_focus_totals")
             self._connection.execute("DELETE FROM daily_goals")
+            self._connection.execute("DELETE FROM tree_collection")
             self._connection.execute("UPDATE tree_state SET growth_seconds = 0 WHERE id = 1")
 
     def close(self) -> None:
