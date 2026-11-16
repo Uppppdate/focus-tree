@@ -772,6 +772,7 @@ class FocusTreeApp:
         self._quote = self._next_quote()
         self._goal_fill_ratio = 0.0
         self._shimmer_active = False
+        self._shimmer_after_id: str | None = None
         self._main_scroll_target_offset: float | None = None
         self._main_scroll_animation_id: str | None = None
         self._stats_window: tk.Toplevel | None = None
@@ -1570,8 +1571,7 @@ class FocusTreeApp:
             self.storage.save_progress(self.session_id, elapsed, "paused")
             self.session_saved_seconds = elapsed
             self._status_override = None
-            self._shimmer_active = False
-            self._draw_goal_progress()
+            self._stop_shimmer()
             self._refresh_view()
         except Exception as exc:
             logging.exception("Could not pause focus session")
@@ -1589,8 +1589,7 @@ class FocusTreeApp:
             self.session_id = None
             self.session_saved_seconds = 0
             self.timer.reset()
-            self._shimmer_active = False
-            self._draw_goal_progress()
+            self._stop_shimmer()
             self._status_override = "Сессия завершена. Хорошая работа!"
             self._refresh_view()
         except Exception as exc:
@@ -1610,6 +1609,7 @@ class FocusTreeApp:
             return
         try:
             self.storage.clear_all_focus_time()
+            self._stop_shimmer()
             self.session_id = None
             self.session_saved_seconds = 0
             self.timer.reset()
@@ -1667,6 +1667,7 @@ class FocusTreeApp:
             )
 
     def _draw_shimmer(self, step: int) -> None:
+        self._shimmer_after_id = None
         if not self.root.winfo_exists():
             self._shimmer_active = False
             return
@@ -1699,12 +1700,17 @@ class FocusTreeApp:
             )
 
         if step < 71:
-            self.root.after(20, lambda: self._draw_shimmer(step + 1))
+            self._shimmer_after_id = self.root.after(
+                20, lambda: self._draw_shimmer(step + 1)
+            )
         else:
             self._shimmer_active = False
-            self.root.after(2200, self._schedule_subtle_animation)
+            self._shimmer_after_id = self.root.after(
+                2200, self._schedule_subtle_animation
+            )
 
     def _schedule_subtle_animation(self) -> None:
+        self._shimmer_after_id = None
         if (
             not self.root.winfo_exists()
             or self._shimmer_active
@@ -1712,10 +1718,22 @@ class FocusTreeApp:
         ):
             return
         if getattr(self, "_goal_fill_ratio", 0.0) <= 0:
-            self.root.after(1200, self._schedule_subtle_animation)
+            self._shimmer_after_id = self.root.after(
+                1200, self._schedule_subtle_animation
+            )
             return
         self._shimmer_active = True
         self._draw_shimmer(0)
+
+    def _stop_shimmer(self) -> None:
+        if self._shimmer_after_id is not None:
+            try:
+                self.root.after_cancel(self._shimmer_after_id)
+            except tk.TclError:
+                pass
+            self._shimmer_after_id = None
+        self._shimmer_active = False
+        self._draw_goal_progress()
 
     def _refresh_view(self) -> None:
         elapsed = self.timer.elapsed_seconds()
