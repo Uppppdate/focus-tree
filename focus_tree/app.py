@@ -598,13 +598,10 @@ class FocusTreeApp:
         )
 
     def _on_main_mousewheel(self, event: tk.Event):
-        widget = event.widget
-        is_main_area = False
-        while widget is not None:
-            if widget == self.main_scroll_canvas:
-                is_main_area = True
-                break
-            widget = getattr(widget, "master", None)
+        try:
+            is_main_area = event.widget.winfo_toplevel() == self.root
+        except tk.TclError:
+            return None
         if not is_main_area:
             return None
 
@@ -1227,7 +1224,9 @@ class FocusTreeApp:
         self.goal_percent_label.configure(text=f"{percent}%")
         self.today_focus_label.configure(text=format_short_duration(today_seconds))
         self._goal_fill_ratio = min(1.0, today_seconds / goal_seconds) if goal_seconds else 0
-        self._draw_goal_progress()
+        # Keep the active shimmer uninterrupted; its frame callback redraws the bar.
+        if not self._shimmer_active:
+            self._draw_goal_progress()
 
     def _draw_goal_progress(self, _event: tk.Event | None = None) -> None:
         width = max(1, self.goal_bar.winfo_width())
