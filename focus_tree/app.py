@@ -1063,8 +1063,8 @@ class FocusTreeApp:
         t_center = x + self.title_font.measure("focus ") + t_width / 2
         logo_image = render_branch_artwork(24, 22, 4)
         self._title_tree_photo = ImageTk.PhotoImage(logo_image, master=self.root)
-        # The screenshot shows the trunk ~2 px left and ~7 px below the
-        # upper centre of the t stem. Move right 2 px and up 7 px.
+        # Pixel inspection shows the trunk ~3 px left and ~7 px below the
+        # upper centre of the t stem. Move right 3 px and up 7 px.
         self.title_canvas.create_image(
             t_center - 0.5,
             bbox[1] + 10,
