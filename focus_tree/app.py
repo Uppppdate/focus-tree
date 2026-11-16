@@ -893,7 +893,7 @@ class FocusTreeApp:
         # Bind each actual main-window widget directly. Direct widget bindings
         # run before Tk/Aqua class bindings, which may otherwise consume trackpad
         # wheel events before a global bind_all handler sees them.
-        self._bind_main_scroll_events(outer)
+        self._bind_main_scroll_events(self.root)
         self._update_card_height()
         self.root.after_idle(self._update_main_scrollregion)
 
@@ -936,12 +936,8 @@ class FocusTreeApp:
 
     def _on_main_mousewheel(self, event: tk.Event):
         """Handle two-finger trackpad scroll anywhere inside the main window."""
-        try:
-            if str(event.widget.winfo_toplevel()) != str(self.root):
-                return None
-        except tk.TclError:
-            return None
-
+        # Only widgets in the main window are bound, so no Toplevel window
+        # can accidentally redirect its own wheel events into this canvas.
         bounds = self.main_scroll_canvas.bbox("all")
         if bounds is None:
             return "break"
@@ -1620,6 +1616,8 @@ class FocusTreeApp:
             self._status_override = "Записанное время фокуса очищено."
             self._refresh_view()
             self._refresh_statistics()
+            if self._collection_window is not None and self._collection_window.winfo_exists():
+                self._refresh_tree_collection()
         except Exception as exc:
             logging.exception("Could not clear focus history")
             messagebox.showerror("Focus Tree", f"Не удалось очистить историю:\n{exc}")
@@ -1841,10 +1839,6 @@ class FocusTreeApp:
 
         goal_row = tk.Frame(panel, bg=SURFACE)
         goal_row.pack(fill="x")
-        tk.Label(
-            goal_row, text="Цель на неделю, мин", bg=SURFACE, fg=MUTED,
-            font=("Helvetica", 10),
-        ).pack(side="left")
         current_weekly_goal = self.storage.weekly_goal_seconds() // 60
         self.weekly_goal_label = tk.Label(
             goal_row,
