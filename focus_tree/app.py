@@ -926,14 +926,22 @@ class FocusTreeApp:
         sequences = ["<MouseWheel>", "<Button-4>", "<Button-5>"]
         if self._supports_touchpad_scroll is None:
             try:
-                widget.bind("<TouchpadScroll>", self._on_main_mousewheel, add="+")
+                widget.bind(
+                    "<TouchpadScroll>",
+                    lambda event: self._on_main_mousewheel(event, touchpad=True),
+                    add="+",
+                )
                 self._supports_touchpad_scroll = True
             except tk.TclError:
                 # Tk 8.6 does not know TouchpadScroll; its Aqua backend uses
                 # MouseWheel instead. Tk 9 uses TouchpadScroll for trackpads.
                 self._supports_touchpad_scroll = False
         elif self._supports_touchpad_scroll:
-            sequences.append("<TouchpadScroll>")
+            widget.bind(
+                "<TouchpadScroll>",
+                lambda event: self._on_main_mousewheel(event, touchpad=True),
+                add="+",
+            )
         for sequence in sequences:
             widget.bind(sequence, self._on_main_mousewheel, add="+")
         for child in widget.winfo_children():
@@ -959,7 +967,9 @@ class FocusTreeApp:
             self.main_content_window, width=event.width
         )
 
-    def _on_main_mousewheel(self, event: tk.Event):
+    def _on_main_mousewheel(
+        self, event: tk.Event, *, touchpad: bool = False
+    ):
         """Handle two-finger trackpad scroll anywhere inside the main window."""
         # Only widgets in the main window are bound, so no Toplevel window
         # can accidentally redirect its own wheel events into this canvas.
@@ -977,9 +987,8 @@ class FocusTreeApp:
         if self._main_scroll_target_offset is None:
             self._main_scroll_target_offset = current_offset
 
-        event_type = getattr(event.type, "name", str(event.type))
         button = getattr(event, "num", None)
-        if event_type == "TouchpadScroll":
+        if touchpad:
             _delta_x, delta_y = unpack_touchpad_scroll_deltas(event.delta)
             if delta_y == 0:
                 return "break"
