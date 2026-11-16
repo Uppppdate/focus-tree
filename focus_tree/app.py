@@ -480,12 +480,13 @@ class FocusTreeApp:
         outer = tk.Frame(self.root, bg=BACKGROUND, padx=12, pady=10)
         outer.pack(fill="both", expand=True)
 
-        topbar = tk.Frame(outer, bg=BACKGROUND)
+        topbar = tk.Frame(outer, bg=BACKGROUND, height=48)
         topbar.pack(fill="x", pady=(0, 6))
+        topbar.pack_propagate(False)
         self.title_canvas = tk.Canvas(
             topbar, height=48, bg=BACKGROUND, highlightthickness=0, bd=0
         )
-        self.title_canvas.pack(side="left", fill="x", expand=True)
+        self.title_canvas.place(x=0, y=0, relwidth=1, relheight=1)
         self.title_font = tkfont.Font(
             root=self.root, family="Helvetica", size=22, weight="bold"
         )
@@ -502,7 +503,7 @@ class FocusTreeApp:
             outline=BORDER,
             font=("Helvetica", 10),
         )
-        self.statistics_button.pack(side="right", padx=(8, 0))
+        self.statistics_button.place(relx=1.0, rely=0.5, anchor="e")
 
         scroll_shell = tk.Frame(outer, bg=BACKGROUND)
         scroll_shell.pack(fill="both", expand=True)
@@ -903,6 +904,7 @@ class FocusTreeApp:
         width = max(1, self.tree_progress_bar.winfo_width())
         height = max(1, self.tree_progress_bar.winfo_height())
         self.tree_progress_bar.delete("all")
+        self.tree_progress_bar._pill_images = []
         # Paint a rounded track, then keep the moving fill inset inside it.
         inset = 1
         draw_pill(
