@@ -684,35 +684,35 @@ class FocusTreeApp:
                 )
         else:
             canvas.create_polygon(
-                cx - 9, ground, cx - 7, ground - 88,
-                cx - 2, ground - 103, cx + 5, ground - 103,
-                cx + 8, ground - 87, cx + 11, ground,
+                cx - 9, ground, cx - 7, ground - 70,
+                cx - 2, ground - 84, cx + 5, ground - 84,
+                cx + 8, ground - 69, cx + 11, ground,
                 fill="#806849", outline=""
             )
             canvas.create_line(
-                cx, ground - 54, cx - 43, ground - 91,
+                cx, ground - 45, cx - 39, ground - 68,
                 fill="#806849", width=8, capstyle="round"
             )
             canvas.create_line(
-                cx + 2, ground - 60, cx + 45, ground - 99,
+                cx + 2, ground - 50, cx + 40, ground - 73,
                 fill="#806849", width=8, capstyle="round"
             )
             canvas.create_line(
-                cx, ground - 76, cx - 24, ground - 119,
+                cx, ground - 64, cx - 21, ground - 88,
                 fill="#806849", width=6, capstyle="round"
             )
             canvas.create_line(
-                cx + 3, ground - 79, cx + 27, ground - 120,
+                cx + 3, ground - 66, cx + 24, ground - 90,
                 fill="#806849", width=6, capstyle="round"
             )
             for dx, dy, radius, color in (
-                (-53, -92, 29, "#8EAD8F"),
-                (-30, -119, 31, "#719978"),
-                (0, -130, 33, "#82A883"),
-                (34, -117, 32, "#9BB89A"),
-                (56, -91, 28, "#789C79"),
-                (-7, -94, 37, "#6F9675"),
-                (24, -92, 34, "#88A984"),
+                (-45, -58, 24, "#8EAD8F"),
+                (-25, -81, 25, "#719978"),
+                (0, -91, 27, "#82A883"),
+                (28, -81, 26, "#9BB89A"),
+                (48, -58, 23, "#789C79"),
+                (-7, -62, 29, "#6F9675"),
+                (24, -61, 27, "#88A984"),
             ):
                 canvas.create_oval(
                     cx + dx - radius, ground + dy - radius,
