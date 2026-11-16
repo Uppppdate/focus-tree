@@ -9,7 +9,7 @@ import random
 import sys
 import tkinter as tk
 import tkinter.font as tkfont
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from tkinter import messagebox
 
@@ -88,7 +88,17 @@ def format_short_duration(seconds: int) -> str:
 
 
 def format_day(value: date) -> str:
-    return f"{value.day} {MONTHS_RU[value.month - 1]} {value.year}"
+    return value.strftime("%d.%m.%Y")
+
+
+def format_streak(days: int) -> str:
+    if days % 10 == 1 and days % 100 != 11:
+        word = "день"
+    elif 2 <= days % 10 <= 4 and not 12 <= days % 100 <= 14:
+        word = "дня"
+    else:
+        word = "дней"
+    return f"{days} {word}"
 
 
 def rounded_points(x1: float, y1: float, x2: float, y2: float, radius: float) -> list[float]:
@@ -280,14 +290,61 @@ class RoundedEntry(tk.Canvas):
         self.entry.focus_set()
 
 
+
+class RoundedPanel(tk.Canvas):
+    """Rounded container whose child frame is inset inside the painted surface."""
+
+    def __init__(
+        self,
+        parent: tk.Widget,
+        *,
+        fill: str = SURFACE,
+        height: int = 104,
+        padding: int = 12,
+    ) -> None:
+        super().__init__(
+            parent,
+            height=height,
+            bg=parent.cget("bg"),
+            highlightthickness=0,
+            bd=0,
+        )
+        self.fill = fill
+        self.padding = padding
+        self.content = tk.Frame(self, bg=fill, padx=padding, pady=padding)
+        self.window = self.create_window(
+            padding, padding, anchor="nw", window=self.content
+        )
+        self.bind("<Configure>", self._draw)
+
+    def _draw(self, event: tk.Event) -> None:
+        self.delete("panel_background")
+        self.create_polygon(
+            rounded_points(
+                1, 1, max(2, event.width - 1), max(2, event.height - 1),
+                min(18, event.height / 2),
+            ),
+            smooth=True,
+            splinesteps=20,
+            fill=self.fill,
+            outline=BORDER,
+            width=1,
+            tags="panel_background",
+        )
+        self.tag_lower("panel_background")
+        self.itemconfigure(
+            self.window, width=max(1, event.width - 2 * self.padding)
+        )
+
+
 class FocusTreeApp:
     """Application controller and calm, nature-inspired Tkinter interface."""
 
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
         self.root.title("Focus Tree")
-        self.root.geometry("680x900")
-        self.root.minsize(610, 800)
+        self.root.geometry("700x980")
+        self.root.minsize(620, 880)
         self.root.resizable(True, True)
         self.root.configure(bg=BACKGROUND)
 
@@ -342,12 +399,13 @@ class FocusTreeApp:
         quote_text, quote_author = self._quote
         self.quote_label = tk.Label(
             outer,
-            text=f"“{quote_text}”",
+            text=f"«  {quote_text}  »",
             bg=BACKGROUND,
             fg=TEXT,
             font=("Helvetica", 11, "italic"),
             justify="center",
-            wraplength=570,
+            wraplength=550,
+            padx=24,
         )
         self.quote_label.pack(fill="x")
         tk.Label(
@@ -369,7 +427,9 @@ class FocusTreeApp:
         self.card_canvas.bind("<Configure>", self._draw_card)
 
         self._build_goal_section()
-        tk.Frame(self.card_content, bg=BORDER, height=1).pack(fill="x", pady=20)
+        tk.Frame(self.card_content, bg=BORDER, height=1).pack(fill="x", pady=16)
+        self._build_tree_section()
+        tk.Frame(self.card_content, bg=BORDER, height=1).pack(fill="x", pady=16)
         self._build_timer_section()
         tk.Frame(self.card_content, bg=BORDER, height=1).pack(fill="x", pady=18)
         self._build_totals_section()
@@ -422,56 +482,130 @@ class FocusTreeApp:
     def _build_goal_section(self) -> None:
         heading = tk.Frame(self.card_content, bg=SURFACE)
         heading.pack(fill="x")
-        left = tk.Frame(heading, bg=SURFACE)
-        left.pack(side="left", anchor="w")
-        tk.Label(
-            left,
+        self.goal_title_label = tk.Label(
+            heading,
             text="ЦЕЛЬ НА СЕГОДНЯ",
             bg=SURFACE,
             fg=MUTED,
             font=("Helvetica", 9, "bold"),
-        ).pack(anchor="w")
+        )
+        self.goal_title_label.pack(side="left", anchor="center")
+
+        goal_controls = tk.Frame(heading, bg=SURFACE)
+        goal_controls.pack(side="right", anchor="center")
         today = date.today()
         self.date_label = tk.Label(
-            left,
+            goal_controls,
             text=format_day(today),
             bg=SURFACE,
-            fg=TEXT,
-            font=("Helvetica", 11),
+            fg=MUTED,
+            font=("Helvetica", 9, "bold"),
         )
-        self.date_label.pack(anchor="w", pady=(3, 0))
+        self.date_label.pack(side="left", padx=(0, 9))
+        self.daily_goal_entry = RoundedEntry(
+            goal_controls, width=68, value=self.daily_goal_entry_value
+        )
+        self.daily_goal_entry.pack(side="left")
+        tk.Label(
+            goal_controls,
+            text="мин",
+            bg=SURFACE,
+            fg=MUTED,
+            font=("Helvetica", 9),
+        ).pack(side="left", padx=(4, 8))
+        self.save_goal_button = RoundedButton(
+            goal_controls,
+            "Сохранить",
+            self.save_daily_goal,
+            width=94,
+            height=34,
+            fill=GREEN_SOFT,
+            hover_fill="#D7E4D3",
+            foreground=TEXT,
+            font=("Helvetica", 10),
+            outline=BORDER,
+        )
+        self.save_goal_button.pack(side="left")
+
         self.goal_percent_label = tk.Label(
-            heading,
+            self.card_content,
             text="0%",
             bg=SURFACE,
             fg=GREEN,
-            font=("Helvetica", 16, "bold"),
+            font=("Helvetica", 13, "bold"),
+            anchor="e",
         )
-        self.goal_percent_label.pack(side="right", anchor="center")
+        self.goal_percent_label.pack(fill="x", pady=(7, 0))
 
         self.goal_bar = tk.Canvas(
             self.card_content, height=14, bg=SURFACE, highlightthickness=0, bd=0
         )
-        self.goal_bar.pack(fill="x", pady=(15, 12))
+        self.goal_bar.pack(fill="x", pady=(7, 4))
         self.goal_bar.bind("<Configure>", self._draw_goal_progress)
 
-        controls = tk.Frame(self.card_content, bg=SURFACE)
-        controls.pack(fill="x")
+    def _build_tree_section(self) -> None:
+        header = tk.Frame(self.card_content, bg=SURFACE)
+        header.pack(fill="x", pady=(0, 8))
         tk.Label(
-            controls,
-            text="Цель, мин",
+            header,
+            text="ТВОЁ ДЕРЕВО",
             bg=SURFACE,
             fg=MUTED,
-            font=("Helvetica", 10),
+            font=("Helvetica", 9, "bold"),
         ).pack(side="left")
-        self.daily_goal_entry = RoundedEntry(
-            controls, width=76, value=self.daily_goal_entry_value
+        self.tree_stage_label = tk.Label(
+            header,
+            text="Росток",
+            bg=SURFACE,
+            fg=GREEN,
+            font=("Helvetica", 10, "bold"),
         )
-        self.daily_goal_entry.pack(side="left", padx=(8, 8))
-        self.save_goal_button = RoundedButton(
-            controls,
-            "Сохранить",
-            self.save_daily_goal,
+        self.tree_stage_label.pack(side="right")
+
+        self.tree_canvas = tk.Canvas(
+            self.card_content,
+            height=134,
+            bg=SURFACE,
+            highlightthickness=0,
+            bd=0,
+        )
+        self.tree_canvas.pack(fill="x")
+        self.tree_canvas.bind("<Configure>", self._draw_tree)
+
+        self.tree_progress_bar = tk.Canvas(
+            self.card_content,
+            height=9,
+            bg=SURFACE,
+            highlightthickness=0,
+            bd=0,
+        )
+        self.tree_progress_bar.pack(fill="x", pady=(6, 5))
+        self.tree_progress_label = tk.Label(
+            self.card_content,
+            text="Рост дерева: 0 мин из 8 ч",
+            bg=SURFACE,
+            fg=MUTED,
+            font=("Helvetica", 9),
+        )
+        self.tree_progress_label.pack()
+
+        actions = tk.Frame(self.card_content, bg=SURFACE)
+        actions.pack(pady=(10, 0))
+        self.collect_tree_button = RoundedButton(
+            actions,
+            "Забрать дерево",
+            self.collect_tree,
+            width=142,
+            height=36,
+            fill=GREEN,
+            hover_fill=GREEN_HOVER,
+            font=("Helvetica", 10),
+        )
+        self.collect_tree_button.pack(side="left", padx=5)
+        self.collection_button = RoundedButton(
+            actions,
+            "Коллекция",
+            self.open_tree_collection,
             width=112,
             height=36,
             fill=GREEN_SOFT,
@@ -480,7 +614,257 @@ class FocusTreeApp:
             font=("Helvetica", 10),
             outline=BORDER,
         )
-        self.save_goal_button.pack(side="left")
+        self.collection_button.pack(side="left", padx=5)
+        self._tree_drawn_stage: str | None = None
+
+    def _draw_tree(self, _event: tk.Event | None = None) -> None:
+        if not hasattr(self, "tree_canvas"):
+            return
+        canvas = self.tree_canvas
+        canvas.delete("all")
+        width = max(1, canvas.winfo_width())
+        height = max(1, canvas.winfo_height())
+        canvas.create_polygon(
+            rounded_points(1, 1, width - 1, height - 1, 16),
+            smooth=True,
+            splinesteps=18,
+            fill="#F7FAF5",
+            outline="#EDF2E9",
+        )
+        cx = width / 2
+        ground = height - 16
+        canvas.create_line(
+            cx - 115, ground, cx + 115, ground,
+            fill="#C7D8C4", width=2, capstyle="round"
+        )
+        stage = self.storage.tree_stage()
+        if stage == "sprout":
+            canvas.create_line(
+                cx, ground - 2, cx + 1, ground - 38,
+                fill="#7A6847", width=4, capstyle="round"
+            )
+            canvas.create_oval(
+                cx - 24, ground - 48, cx - 1, ground - 31,
+                fill="#8EAD8F", outline=""
+            )
+            canvas.create_oval(
+                cx + 1, ground - 58, cx + 25, ground - 39,
+                fill="#719978", outline=""
+            )
+            canvas.create_oval(
+                cx - 4, ground - 39, cx + 5, ground - 30,
+                fill="#557B5E", outline=""
+            )
+        elif stage == "young":
+            canvas.create_polygon(
+                cx - 5, ground, cx - 4, ground - 68,
+                cx + 5, ground - 68, cx + 7, ground,
+                fill="#866E4C", outline=""
+            )
+            canvas.create_line(
+                cx, ground - 44, cx - 25, ground - 70,
+                fill="#866E4C", width=5, capstyle="round"
+            )
+            canvas.create_line(
+                cx + 1, ground - 48, cx + 26, ground - 75,
+                fill="#866E4C", width=5, capstyle="round"
+            )
+            for dx, dy, radius, color in (
+                (-32, -77, 25, "#8EAD8F"),
+                (0, -94, 30, "#719978"),
+                (31, -78, 25, "#9BB89A"),
+                (-2, -66, 25, "#83A985"),
+            ):
+                canvas.create_oval(
+                    cx + dx - radius, ground + dy - radius,
+                    cx + dx + radius, ground + dy + radius,
+                    fill=color, outline=""
+                )
+        else:
+            canvas.create_polygon(
+                cx - 9, ground, cx - 7, ground - 88,
+                cx - 2, ground - 103, cx + 5, ground - 103,
+                cx + 8, ground - 87, cx + 11, ground,
+                fill="#806849", outline=""
+            )
+            canvas.create_line(
+                cx, ground - 54, cx - 43, ground - 91,
+                fill="#806849", width=8, capstyle="round"
+            )
+            canvas.create_line(
+                cx + 2, ground - 60, cx + 45, ground - 99,
+                fill="#806849", width=8, capstyle="round"
+            )
+            canvas.create_line(
+                cx, ground - 76, cx - 24, ground - 119,
+                fill="#806849", width=6, capstyle="round"
+            )
+            canvas.create_line(
+                cx + 3, ground - 79, cx + 27, ground - 120,
+                fill="#806849", width=6, capstyle="round"
+            )
+            for dx, dy, radius, color in (
+                (-53, -92, 29, "#8EAD8F"),
+                (-30, -119, 31, "#719978"),
+                (0, -130, 33, "#82A883"),
+                (34, -117, 32, "#9BB89A"),
+                (56, -91, 28, "#789C79"),
+                (-7, -94, 37, "#6F9675"),
+                (24, -92, 34, "#88A984"),
+            ):
+                canvas.create_oval(
+                    cx + dx - radius, ground + dy - radius,
+                    cx + dx + radius, ground + dy + radius,
+                    fill=color, outline=""
+                )
+
+    def _refresh_tree(self) -> None:
+        growth = self.storage.tree_growth_seconds()
+        stage = self.storage.tree_stage()
+        stage_names = {
+            "sprout": "Росток",
+            "young": "Молодое дерево",
+            "mature": "Взрослое дерево",
+        }
+        self.tree_stage_label.configure(text=stage_names[stage])
+        self.tree_progress_label.configure(
+            text=f"Рост дерева: {format_short_duration(growth)} из 8 ч"
+        )
+        self._tree_fill_ratio = min(1.0, growth / (8 * 60 * 60))
+        self._draw_tree_progress()
+        if stage != self._tree_drawn_stage:
+            self._tree_drawn_stage = stage
+            self._draw_tree()
+        self.collect_tree_button.set_state(
+            "normal" if stage == "mature" else "disabled"
+        )
+        self.collection_button.set_text(
+            f"Коллекция · {len(self.storage.tree_collection())}"
+        )
+
+    def _draw_tree_progress(self, _event: tk.Event | None = None) -> None:
+        width = max(1, self.tree_progress_bar.winfo_width())
+        height = max(1, self.tree_progress_bar.winfo_height())
+        self.tree_progress_bar.delete("all")
+        draw_pill(self.tree_progress_bar, 0, 0, width, height, BAR_BACKGROUND)
+        fill_width = width * getattr(self, "_tree_fill_ratio", 0.0)
+        if fill_width > 0:
+            draw_pill(self.tree_progress_bar, 0, 0, fill_width, height, BAR_FILL)
+
+    def collect_tree(self) -> None:
+        tree_id = self.storage.collect_mature_tree()
+        if tree_id is None:
+            return
+        self._status_override = "Дерево добавлено в коллекцию!"
+        self._refresh_view()
+        if self._collection_window is not None and self._collection_window.winfo_exists():
+            self._refresh_tree_collection()
+
+    def open_tree_collection(self) -> None:
+        if getattr(self, "_collection_window", None) is not None:
+            if self._collection_window.winfo_exists():
+                self._collection_window.lift()
+                self._refresh_tree_collection()
+                return
+
+        window = tk.Toplevel(self.root)
+        self._collection_window = window
+        window.title("Focus Tree — коллекция")
+        window.geometry("560x620")
+        window.minsize(460, 440)
+        window.configure(bg=BACKGROUND)
+        window.protocol("WM_DELETE_WINDOW", lambda: self._close_tree_collection())
+
+        outer = tk.Frame(window, bg=BACKGROUND, padx=22, pady=18)
+        outer.pack(fill="both", expand=True)
+        tk.Label(
+            outer, text="Коллекция деревьев", bg=BACKGROUND, fg=TEXT,
+            font=("Helvetica", 20, "bold"),
+        ).pack(pady=(0, 5))
+        self.collection_count_label = tk.Label(
+            outer, text="", bg=BACKGROUND, fg=MUTED,
+            font=("Helvetica", 10),
+        )
+        self.collection_count_label.pack(pady=(0, 12))
+
+        list_shell = tk.Frame(outer, bg=BACKGROUND)
+        list_shell.pack(fill="both", expand=True)
+        self.collection_canvas = tk.Canvas(
+            list_shell, bg=BACKGROUND, highlightthickness=0, bd=0
+        )
+        scrollbar = tk.Scrollbar(
+            list_shell, orient="vertical", command=self.collection_canvas.yview
+        )
+        self.collection_canvas.configure(yscrollcommand=scrollbar.set)
+        scrollbar.pack(side="right", fill="y")
+        self.collection_canvas.pack(side="left", fill="both", expand=True)
+        self.collection_items_frame = tk.Frame(
+            self.collection_canvas, bg=BACKGROUND
+        )
+        self.collection_window_id = self.collection_canvas.create_window(
+            0, 0, anchor="nw", window=self.collection_items_frame
+        )
+        self.collection_items_frame.bind(
+            "<Configure>",
+            lambda _event: self.collection_canvas.configure(
+                scrollregion=self.collection_canvas.bbox("all")
+            ),
+        )
+        self.collection_canvas.bind(
+            "<Configure>",
+            lambda event: self.collection_canvas.itemconfigure(
+                self.collection_window_id, width=event.width
+            ),
+        )
+        self._refresh_tree_collection()
+
+    def _refresh_tree_collection(self) -> None:
+        if getattr(self, "_collection_window", None) is None:
+            return
+        if not self._collection_window.winfo_exists():
+            return
+        for child in self.collection_items_frame.winfo_children():
+            child.destroy()
+        items = self.storage.tree_collection()
+        self.collection_count_label.configure(
+            text=f"Собрано деревьев: {len(items)}"
+        )
+        if not items:
+            tk.Label(
+                self.collection_items_frame,
+                text="Здесь пока пусто. Вырасти дерево за 8 часов фокуса.",
+                bg=BACKGROUND,
+                fg=MUTED,
+                font=("Helvetica", 10),
+                wraplength=390,
+                justify="center",
+            ).pack(fill="x", pady=28)
+            return
+        for item in items:
+            collected_at = datetime.fromisoformat(str(item["collected_at"]))
+            card = RoundedPanel(
+                self.collection_items_frame, fill=GREEN_SOFT, height=76, padding=11
+            )
+            card.pack(fill="x", pady=5)
+            tk.Label(
+                card.content,
+                text=f"Дерево №{item['id']}",
+                bg=GREEN_SOFT,
+                fg=TEXT,
+                font=("Helvetica", 11, "bold"),
+            ).pack(anchor="w")
+            tk.Label(
+                card.content,
+                text=f"Добавлено {collected_at.strftime('%d.%m.%Y')} · 8 ч фокуса",
+                bg=GREEN_SOFT,
+                fg=MUTED,
+                font=("Helvetica", 9),
+            ).pack(anchor="w", pady=(3, 0))
+
+    def _close_tree_collection(self) -> None:
+        if getattr(self, "_collection_window", None) is not None:
+            self._collection_window.destroy()
+        self._collection_window = None
 
     def _build_timer_section(self) -> None:
         tk.Label(
@@ -539,16 +923,11 @@ class FocusTreeApp:
         self.finish_button.pack(side="left", padx=5)
 
     def _build_totals_section(self) -> None:
-        totals = tk.Frame(self.card_content, bg=SURFACE)
-        totals.pack(fill="x")
-        today_frame = tk.Frame(totals, bg=SURFACE)
-        today_frame.pack(side="left", fill="x", expand=True)
-        total_frame = tk.Frame(totals, bg=SURFACE)
-        total_frame.pack(side="left", fill="x", expand=True)
-
+        today_frame = tk.Frame(self.card_content, bg=SURFACE)
+        today_frame.pack(fill="x")
         tk.Label(
             today_frame,
-            text="СЕГОДНЯ",
+            text="ФОКУС ЗА СЕГОДНЯ",
             bg=SURFACE,
             fg=MUTED,
             font=("Helvetica", 9, "bold"),
@@ -558,38 +937,9 @@ class FocusTreeApp:
             text="0 мин",
             bg=SURFACE,
             fg=TEXT,
-            font=("Helvetica", 19, "bold"),
+            font=("Helvetica", 20, "bold"),
         )
         self.today_focus_label.pack(pady=(5, 0))
-
-        tk.Label(
-            total_frame,
-            text="ВСЕГО ЗАПИСАННОГО ФОКУСА",
-            bg=SURFACE,
-            fg=MUTED,
-            font=("Helvetica", 9, "bold"),
-        ).pack()
-        self.total_label = tk.Label(
-            total_frame,
-            text="0 мин",
-            bg=SURFACE,
-            fg=TEXT,
-            font=("Helvetica", 19, "bold"),
-        )
-        self.total_label.pack(pady=(5, 0))
-        self.clear_total_button = RoundedButton(
-            total_frame,
-            "Очистить",
-            self.clear_total_focus,
-            width=92,
-            height=30,
-            fill="#F0F3ED",
-            hover_fill="#E7EDE3",
-            foreground=MUTED,
-            font=("Helvetica", 9),
-            outline=BORDER,
-        )
-        self.clear_total_button.pack(pady=(7, 0))
 
         self.statistics_button = RoundedButton(
             self.card_content,
@@ -636,6 +986,7 @@ class FocusTreeApp:
             if minutes < 1 or minutes > 1440:
                 raise ValueError("Введите цель от 1 до 1440 минут.")
             self.storage.set_daily_goal_seconds(minutes * 60)
+            self.root.focus_set()
             self._status_override = "Цель на сегодня сохранена."
             self._refresh_view()
         except ValueError as exc:
@@ -692,8 +1043,10 @@ class FocusTreeApp:
         confirmed = messagebox.askyesno(
             "Очистить общий фокус",
             "Удалить все записанные сессии и дневные итоги? "
-            "Действие нельзя отменить. Настройки целей сохранятся.",
+            "Текущее дерево вернётся к ростку, коллекция сохранится. "
+            "Настройки целей также сохранятся.",
             icon="warning",
+            parent=self._stats_window if self._stats_window is not None else self.root,
         )
         if not confirmed:
             return
@@ -704,6 +1057,7 @@ class FocusTreeApp:
             self.timer.reset()
             self._status_override = "Записанное время фокуса очищено."
             self._refresh_view()
+            self._refresh_statistics()
         except Exception as exc:
             logging.exception("Could not clear focus history")
             messagebox.showerror("Focus Tree", f"Не удалось очистить историю:\n{exc}")
@@ -771,7 +1125,9 @@ class FocusTreeApp:
         elapsed = self.timer.elapsed_seconds()
         self.timer_label.configure(text=format_duration(elapsed))
         self.date_label.configure(text=format_day(date.today()))
+        self.daily_goal_entry_value = str(self.storage.daily_goal_seconds() // 60)
         self._refresh_goal(elapsed)
+        self._refresh_tree()
 
         if self._status_override:
             status = self._status_override
@@ -794,9 +1150,7 @@ class FocusTreeApp:
         if self.session_id is not None and self.timer.is_running:
             live_delta = max(0, elapsed - self.session_saved_seconds)
         today_seconds = self.storage.daily_focus_seconds() + live_delta
-        total_seconds = self.storage.all_recorded_focus_seconds() + live_delta
         self.today_focus_label.configure(text=format_short_duration(today_seconds))
-        self.total_label.configure(text=format_short_duration(total_seconds))
 
     def _tick(self) -> None:
         self._refresh_view()
@@ -827,8 +1181,8 @@ class FocusTreeApp:
         window = tk.Toplevel(self.root)
         self._stats_window = window
         window.title("Focus Tree — статистика")
-        window.geometry("760x760")
-        window.minsize(650, 680)
+        window.geometry("860x900")
+        window.minsize(760, 820)
         window.configure(bg=BACKGROUND)
         self.stats_week_start = self.storage.week_start()
         window.protocol("WM_DELETE_WINDOW", self._close_statistics)
@@ -864,7 +1218,7 @@ class FocusTreeApp:
         self.next_week_button.pack(side="right")
 
         panel_shell = tk.Canvas(
-            outer, height=590, bg=BACKGROUND, highlightthickness=0, bd=0
+            outer, height=700, bg=BACKGROUND, highlightthickness=0, bd=0
         )
         panel_shell.pack(fill="both", expand=True)
         panel = tk.Frame(panel_shell, bg=SURFACE, padx=18, pady=16)
@@ -903,28 +1257,56 @@ class FocusTreeApp:
 
         summary = tk.Frame(panel, bg=SURFACE)
         summary.pack(fill="x", pady=(17, 12))
-        streak_frame = tk.Frame(summary, bg=GREEN_SOFT, padx=14, pady=10)
-        streak_frame.pack(side="left", fill="both", expand=True, padx=(0, 6))
-        weekly_frame = tk.Frame(summary, bg="#F0F4ED", padx=14, pady=10)
-        weekly_frame.pack(side="left", fill="both", expand=True, padx=(6, 0))
+        streak_frame = RoundedPanel(summary, fill=GREEN_SOFT, height=116)
+        streak_frame.pack(side="left", fill="both", expand=True, padx=(0, 5))
+        weekly_frame = RoundedPanel(summary, fill="#F0F4ED", height=116)
+        weekly_frame.pack(side="left", fill="both", expand=True, padx=5)
+        lifetime_frame = RoundedPanel(summary, fill="#EAF1E8", height=116)
+        lifetime_frame.pack(side="left", fill="both", expand=True, padx=(5, 0))
+
         tk.Label(
-            streak_frame, text="CURRENT STREAK", bg=GREEN_SOFT, fg=MUTED,
-            font=("Helvetica", 8, "bold"),
+            streak_frame.content, text="ТЕКУЩАЯ СЕРИЯ",
+            bg=GREEN_SOFT, fg=MUTED, font=("Helvetica", 8, "bold"),
         ).pack(anchor="w")
         self.streak_value_label = tk.Label(
-            streak_frame, text="0 дней", bg=GREEN_SOFT, fg=TEXT,
+            streak_frame.content, text="0 дней", bg=GREEN_SOFT, fg=TEXT,
             font=("Helvetica", 18, "bold"),
         )
         self.streak_value_label.pack(anchor="w", pady=(4, 0))
+
         tk.Label(
-            weekly_frame, text="ФОКУС ЗА НЕДЕЛЮ", bg="#F0F4ED", fg=MUTED,
-            font=("Helvetica", 8, "bold"),
+            weekly_frame.content, text="ФОКУС ЗА НЕДЕЛЮ",
+            bg="#F0F4ED", fg=MUTED, font=("Helvetica", 8, "bold"),
         ).pack(anchor="w")
         self.weekly_total_label = tk.Label(
-            weekly_frame, text="0 мин", bg="#F0F4ED", fg=TEXT,
+            weekly_frame.content, text="0 мин", bg="#F0F4ED", fg=TEXT,
             font=("Helvetica", 18, "bold"),
         )
         self.weekly_total_label.pack(anchor="w", pady=(4, 0))
+
+        tk.Label(
+            lifetime_frame.content, text="ВСЕГО ФОКУСА",
+            bg="#EAF1E8", fg=MUTED, font=("Helvetica", 8, "bold"),
+        ).pack(anchor="w")
+        self.total_focus_label = tk.Label(
+            lifetime_frame.content, text="0 мин", bg="#EAF1E8", fg=TEXT,
+            font=("Helvetica", 16, "bold"),
+        )
+        self.total_focus_label.pack(anchor="w", pady=(3, 0))
+        self.clear_total_button = RoundedButton(
+            lifetime_frame.content,
+            "Очистить",
+            self.clear_total_focus,
+            width=88,
+            height=28,
+            fill="#F0F3ED",
+            hover_fill="#E7EDE3",
+            foreground=MUTED,
+            font=("Helvetica", 9),
+            outline=BORDER,
+        )
+        self.clear_total_button.pack(anchor="w", pady=(4, 0))
+
         self.weekly_goal_progress = tk.Canvas(
             panel, height=12, bg=SURFACE, highlightthickness=0, bd=0
         )
@@ -949,7 +1331,7 @@ class FocusTreeApp:
         self._legend_item(legend, GREEN_SOFT, "Цель")
         self._legend_item(legend, GREEN, "Фокус")
         tk.Label(
-            legend, text="— тренд фокуса", bg=SURFACE, fg=MUTED,
+            legend, text="— линия фактического фокуса", bg=SURFACE, fg=MUTED,
             font=("Helvetica", 9),
         ).pack(side="left", padx=(14, 0))
 
@@ -970,7 +1352,7 @@ class FocusTreeApp:
         self.stability_bar.pack(fill="x", pady=(7, 0))
         self.stability_note_label = tk.Label(
             panel, text="", bg=SURFACE, fg=MUTED,
-            font=("Helvetica", 9), justify="left", wraplength=620,
+            font=("Helvetica", 9), justify="left", wraplength=700,
         )
         self.stability_note_label.pack(anchor="w", pady=(7, 0))
 
@@ -999,6 +1381,7 @@ class FocusTreeApp:
             if minutes < 1 or minutes > 10080:
                 raise ValueError("Введите цель от 1 до 10080 минут.")
             self.storage.set_weekly_goal_seconds(minutes * 60)
+            self.root.focus_set()
             self._refresh_statistics()
         except ValueError as exc:
             messagebox.showwarning("Цель на неделю", str(exc), parent=self._stats_window)
@@ -1016,9 +1399,17 @@ class FocusTreeApp:
         goal = self.storage.weekly_goal_seconds()
         percent = int(total * 100 / goal) if goal else 0
         self.streak_value_label.configure(
-            text=f"{self.storage.current_streak()} дн."
+            text=format_streak(self.storage.current_streak())
         )
         self.weekly_total_label.configure(text=format_short_duration(total))
+        live_delta = 0
+        if self.session_id is not None and self.timer.is_running:
+            live_delta = max(0, self.timer.elapsed_seconds() - self.session_saved_seconds)
+        self.total_focus_label.configure(
+            text=format_short_duration(
+                self.storage.all_recorded_focus_seconds() + live_delta
+            )
+        )
         self.weekly_progress_label.configure(
             text=f"{format_short_duration(total)} из {format_short_duration(goal)} · {percent}%"
         )
