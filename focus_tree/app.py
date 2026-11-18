@@ -104,18 +104,6 @@ def format_streak(days: int) -> str:
     return f"{days} {word}"
 
 
-def unpack_touchpad_scroll_deltas(raw_delta: int) -> tuple[int, int]:
-    """Decode Tk 9's packed signed 16-bit (horizontal, vertical) touchpad deltas."""
-    packed = int(raw_delta) & 0xFFFFFFFF
-    delta_x = (packed >> 16) & 0xFFFF
-    delta_y = packed & 0xFFFF
-    if delta_x & 0x8000:
-        delta_x -= 0x10000
-    if delta_y & 0x8000:
-        delta_y -= 0x10000
-    return delta_x, delta_y
-
-
 def rounded_points(x1: float, y1: float, x2: float, y2: float, radius: float) -> list[float]:
     """Create a smooth polygon for a rounded rectangle on a Tk canvas."""
     width, height = max(1.0, x2 - x1), max(1.0, y2 - y1)
@@ -785,9 +773,8 @@ class FocusTreeApp:
         self._goal_fill_ratio = 0.0
         self._shimmer_active = False
         self._shimmer_after_id: str | None = None
-        self._main_scroll_target_offset: float | None = None
-        self._main_scroll_animation_id: str | None = None
-        self._supports_touchpad_scroll: bool | None = None
+        self._main_scroll_bindtag = f"FocusTreeScroll{id(self)}"
+        self._legacy_wheel_remainder = 0.0
         self._stats_window: tk.Toplevel | None = None
         self._collection_window: tk.Toplevel | None = None
         self._displayed_date = date.today()
@@ -850,6 +837,7 @@ class FocusTreeApp:
             highlightthickness=0,
             bd=0,
             yscrollcommand=self.main_scrollbar.set,
+            yscrollincrement=1,
         )
         self.main_scroll_canvas.pack(side="left", fill="both", expand=True)
         self.main_content = tk.Frame(self.main_scroll_canvas, bg=BACKGROUND)
@@ -904,10 +892,7 @@ class FocusTreeApp:
             ("tree", self._build_tree_section),
         ):
             self._create_section(name, builder)
-        # Bind each actual main-window widget directly. Direct widget bindings
-        # run before Tk/Aqua class bindings, which may otherwise consume trackpad
-        # wheel events before a global bind_all handler sees them.
-        self._bind_main_scroll_events(self.root)
+        self._install_main_scroll_bindings()
         self._update_card_height()
         self.root.after_idle(self._update_main_scrollregion)
 
@@ -921,40 +906,38 @@ class FocusTreeApp:
                 fill="x", pady=(14, 12)
             )
 
-    def _bind_main_scroll_events(self, widget: tk.Widget) -> None:
-        """Bind trackpad and wheel events directly to every main-window widget."""
-        sequences = ["<MouseWheel>", "<Button-4>", "<Button-5>"]
-        if self._supports_touchpad_scroll is None:
-            try:
-                widget.bind(
-                    "<TouchpadScroll>",
-                    lambda event: self._on_main_mousewheel(event, touchpad=True),
-                    add="+",
-                )
-                self._supports_touchpad_scroll = True
-            except tk.TclError:
-                # Tk 8.6 does not know TouchpadScroll; its Aqua backend uses
-                # MouseWheel instead. Tk 9 uses TouchpadScroll for trackpads.
-                self._supports_touchpad_scroll = False
-        elif self._supports_touchpad_scroll:
-            widget.bind(
-                "<TouchpadScroll>",
-                lambda event: self._on_main_mousewheel(event, touchpad=True),
-                add="+",
+    def _install_main_scroll_bindings(self) -> None:
+        """Install one early event tag on the main window and all its children."""
+        tag = self._main_scroll_bindtag
+        self.root.bind_class(
+            tag, "<MouseWheel>", self._on_main_mousewheel, add="+"
+        )
+        self.root.bind_class(
+            tag, "<Button-4>", self._on_main_mousewheel, add="+"
+        )
+        self.root.bind_class(
+            tag, "<Button-5>", self._on_main_mousewheel, add="+"
+        )
+        try:
+            self.root.bind_class(
+                tag, "<TouchpadScroll>", self._on_main_touchpad_scroll, add="+"
             )
-        for sequence in sequences:
-            widget.bind(sequence, self._on_main_mousewheel, add="+")
+            self._touchpad_scroll_supported = True
+        except tk.TclError:
+            # Tk 8.6 Aqua sends trackpad gestures as MouseWheel instead.
+            self._touchpad_scroll_supported = False
+        self._add_main_scroll_tag(self.root)
+
+    def _add_main_scroll_tag(self, widget: tk.Widget) -> None:
+        """Put our scroll handler before widget and class bindings."""
+        tags = widget.bindtags()
+        if self._main_scroll_bindtag not in tags:
+            widget.bindtags((self._main_scroll_bindtag, *tags))
         for child in widget.winfo_children():
-            self._bind_main_scroll_events(child)
+            self._add_main_scroll_tag(child)
 
     def main_scroll_canvas_yview(self, *args) -> None:
         self.main_scroll_canvas.yview(*args)
-        bounds = self.main_scroll_canvas.bbox("all")
-        if bounds is not None:
-            content_height = max(1, bounds[3] - bounds[1])
-            self._main_scroll_target_offset = (
-                self.main_scroll_canvas.yview()[0] * content_height
-            )
 
     def _update_main_scrollregion(self, _event: tk.Event | None = None) -> None:
         if hasattr(self, "main_scroll_canvas"):
@@ -967,81 +950,46 @@ class FocusTreeApp:
             self.main_content_window, width=event.width
         )
 
-    def _on_main_mousewheel(
-        self, event: tk.Event, *, touchpad: bool = False
-    ):
-        """Handle two-finger trackpad scroll anywhere inside the main window."""
-        # Only widgets in the main window are bound, so no Toplevel window
-        # can accidentally redirect its own wheel events into this canvas.
-        bounds = self.main_scroll_canvas.bbox("all")
-        if bounds is None:
-            return "break"
-        content_height = max(1, bounds[3] - bounds[1])
-        viewport_height = max(1, self.main_scroll_canvas.winfo_height())
-        max_offset = max(0.0, content_height - viewport_height)
-        if max_offset <= 0:
-            self._main_scroll_target_offset = 0.0
-            return "break"
+    def _on_main_touchpad_scroll(self, event: tk.Event):
+        """Use Tk's native pixel-accurate Canvas scrolling for two-finger input."""
+        try:
+            delta_x, delta_y = self.root.tk.splitlist(
+                self.root.tk.call("tk::PreciseScrollDeltas", event.delta)
+            )
+            if int(delta_x) or int(delta_y):
+                self.root.tk.call(
+                    "tk::ScrollByPixels",
+                    self.main_scroll_canvas._w,
+                    int(delta_x),
+                    int(delta_y),
+                )
+        except (tk.TclError, TypeError, ValueError):
+            logging.exception("Native touchpad scrolling failed")
+        return "break"
 
-        current_offset = self.main_scroll_canvas.yview()[0] * content_height
-        if self._main_scroll_target_offset is None:
-            self._main_scroll_target_offset = current_offset
-
+    def _on_main_mousewheel(self, event: tk.Event):
+        """Compatibility path for mouse wheels and Tk 8.6 Aqua trackpads."""
         button = getattr(event, "num", None)
-        if touchpad:
-            _delta_x, delta_y = unpack_touchpad_scroll_deltas(event.delta)
-            if delta_y == 0:
-                return "break"
-            # Tk 9 packs a signed 16-bit Y delta into the low half of event.delta.
-            # Positive values follow the device's downward scroll direction.
-            movement = max(-48.0, min(48.0, float(delta_y) * 3.0))
-        elif button in (4, 5):
-            movement = -42.0 if button == 4 else 42.0
+        if button == 4:
+            pixels = -40.0
+        elif button == 5:
+            pixels = 40.0
         else:
             delta = float(getattr(event, "delta", 0) or 0)
             if abs(delta) < 0.001:
                 return "break"
             if sys.platform == "darwin":
-                # Tk 8.6 Aqua sends MouseWheel; positive means scroll up.
-                movement = -max(-36.0, min(36.0, delta * 12.0))
+                # Tk 8.6 Aqua reports one notch as +/-1.
+                pixels = -delta * 14.0
             else:
-                movement = -max(-72.0, min(72.0, delta * 0.45))
+                pixels = -(delta / 120.0) * 40.0
 
-        self._main_scroll_target_offset = max(
-            0.0,
-            min(max_offset, self._main_scroll_target_offset + movement),
-        )
-        if self._main_scroll_animation_id is None:
-            self._main_scroll_animation_id = self.root.after(
-                16, self._animate_main_scroll
-            )
+        total = pixels + self._legacy_wheel_remainder
+        whole_pixels = int(total)
+        self._legacy_wheel_remainder = total - whole_pixels
+        if whole_pixels:
+            self.main_scroll_canvas.yview_scroll(whole_pixels, "units")
         return "break"
-
-    def _animate_main_scroll(self) -> None:
-        self._main_scroll_animation_id = None
-        if not self.root.winfo_exists():
-            return
-        bounds = self.main_scroll_canvas.bbox("all")
-        if bounds is None:
-            return
-        content_height = max(1, bounds[3] - bounds[1])
-        viewport_height = max(1, self.main_scroll_canvas.winfo_height())
-        max_offset = max(0.0, content_height - viewport_height)
-        target = max(
-            0.0,
-            min(max_offset, self._main_scroll_target_offset or 0.0),
-        )
-        current = self.main_scroll_canvas.yview()[0] * content_height
-        distance = target - current
-        if abs(distance) < 0.45:
-            self.main_scroll_canvas.yview_moveto(target / content_height)
-            self._main_scroll_target_offset = target
-            return
-        next_offset = current + distance * 0.18
-        self.main_scroll_canvas.yview_moveto(next_offset / content_height)
-        self._main_scroll_animation_id = self.root.after(
-            16, self._animate_main_scroll
-        )
 
     def _draw_title(self, _event: tk.Event | None = None) -> None:
         self.title_canvas.delete("all")
