@@ -1421,6 +1421,7 @@ class FocusTreeApp:
             text=f"Собрано деревьев: {len(items)}"
         )
         self._collection_photos = []
+        self._collection_status_labels: dict[int, tk.Label] = {}
         if not items:
             tk.Label(
                 self.collection_items_frame,
@@ -1506,7 +1507,7 @@ class FocusTreeApp:
                     f"Урожай недели: {weekly_fruits} {fruit_label} · "
                     f"До золотого: {format_short_duration(remaining)}"
                 )
-            tk.Label(
+            status_label = tk.Label(
                 details,
                 text=tree_status,
                 bg=GREEN_SOFT,
@@ -1514,7 +1515,9 @@ class FocusTreeApp:
                 font=("Helvetica", 9, "bold" if golden else "normal"),
                 wraplength=260,
                 justify="left",
-            ).pack(anchor="w", pady=(0, 6))
+            )
+            status_label.pack(anchor="w", pady=(0, 6))
+            self._collection_status_labels[int(item["id"])] = status_label
             button_ref: dict[str, tk.Widget] = {}
             rename_button = RoundedButton(
                 details,
@@ -1534,6 +1537,35 @@ class FocusTreeApp:
             )
             button_ref["button"] = rename_button
             rename_button.pack(anchor="w")
+
+    def _refresh_tree_collection_statuses(self) -> None:
+        if (
+            self._collection_window is None
+            or not self._collection_window.winfo_exists()
+        ):
+            return
+        for item in self.storage.tree_collection():
+            label = self._collection_status_labels.get(int(item["id"]))
+            if label is None or not label.winfo_exists():
+                continue
+            if bool(item.get("is_golden")):
+                label.configure(
+                    text="Золотое дерево · +1 очко в неделю",
+                    fg=GREEN,
+                    font=("Helvetica", 9, "bold"),
+                )
+                continue
+            species = str(item.get("species") or "oak")
+            weekly_fruits = int(item.get("weekly_fruits") or 0)
+            age_seconds = int(item.get("focus_age_seconds") or 0)
+            fruit_label = TREE_FRUIT_LABELS.get(species, "плодов")
+            remaining = max(0, 40 * 60 * 60 - age_seconds)
+            label.configure(
+                text=(
+                    f"Урожай недели: {weekly_fruits} {fruit_label} · "
+                    f"До золотого: {format_short_duration(remaining)}"
+                )
+            )
 
     def _show_tree_rename_editor(
         self,
@@ -1742,6 +1774,8 @@ class FocusTreeApp:
             self._status_override = None
             self._stop_shimmer()
             self._refresh_view()
+            self._refresh_statistics()
+            self._refresh_tree_collection_statuses()
         except Exception as exc:
             logging.exception("Could not pause focus session")
             messagebox.showerror("Focus Tree", f"Не удалось сохранить паузу:\n{exc}")
@@ -1761,6 +1795,8 @@ class FocusTreeApp:
             self._stop_shimmer()
             self._status_override = "Сессия завершена. Хорошая работа!"
             self._refresh_view()
+            self._refresh_statistics()
+            self._refresh_tree_collection_statuses()
         except Exception as exc:
             logging.exception("Could not finish focus session")
             messagebox.showerror("Focus Tree", f"Не удалось завершить сессию:\n{exc}")
@@ -1952,6 +1988,8 @@ class FocusTreeApp:
                 elapsed = self.timer.elapsed_seconds()
                 self.storage.save_progress(self.session_id, elapsed, "active")
                 self.session_saved_seconds = elapsed
+                self._refresh_statistics()
+                self._refresh_tree_collection_statuses()
             except Exception:
                 logging.exception("Automatic focus checkpoint failed")
                 self._status_override = (
