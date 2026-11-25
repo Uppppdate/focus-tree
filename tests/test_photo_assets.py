@@ -19,6 +19,9 @@ def test_all_six_species_have_openly_licensed_photo_sources() -> None:
     assert {source["license"] for source in TREE_PHOTO_SOURCES.values()} <= {
         "CC0 1.0", "Public domain"
     }
+    assert {source["license"] for source in TREE_PHOTO_SOURCES.values()} <= {
+        "CC0 1.0", "Public domain"
+    }
 
 
 def test_cached_photo_is_loaded_and_normalized(tmp_path: Path) -> None:
