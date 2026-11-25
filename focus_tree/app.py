@@ -13,13 +13,9 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from tkinter import messagebox, simpledialog, ttk
 
-from PIL import Image, ImageDraw, ImageTk
+from PIL import Image, ImageChops, ImageDraw, ImageTk
 
-from focus_tree.cultures import (
-    TREE_CULTURES,
-    WEEKLY_CULTURE_LADDER,
-    weekly_culture_progress,
-)
+from focus_tree.cultures import TREE_CULTURES, TREE_CULTURE_ORDER
 from focus_tree.storage import FocusStorage
 from focus_tree.artwork import render_tree_stage
 from focus_tree.tree import tree_split_depth
@@ -650,7 +646,6 @@ class FocusTreeApp:
 
         database_path = data_directory() / "focus_tree.sqlite3"
         self.storage = FocusStorage(database_path)
-        self.storage.unlock_species_if_tree_unstarted()
         saved_session = self.storage.get_open_session()
         self.session_id: int | None = None
         self.session_saved_seconds = 0
@@ -1043,10 +1038,7 @@ class FocusTreeApp:
             header,
             textvariable=self.tree_species_var,
             values=tuple(TREE_SPECIES_LABELS.values()),
-            state=(
-                "disabled" if self.storage.current_tree_species_locked()
-                else "readonly"
-            ),
+            state="readonly",
             width=12,
             font=("Helvetica", 9),
         )
@@ -1054,19 +1046,6 @@ class FocusTreeApp:
         self.tree_species_combo.bind(
             "<<ComboboxSelected>>", self._on_tree_species_selected
         )
-        self.tree_culture_info_label = tk.Label(
-            parent,
-            text="",
-            bg=SURFACE,
-            fg=MUTED,
-            font=("Helvetica", 9),
-            justify="left",
-            anchor="w",
-            wraplength=520,
-        )
-        self.tree_culture_info_label.pack(fill="x", pady=(0, 6), padx=3)
-        self._refresh_tree_culture_info()
-
         self.tree_canvas = tk.Canvas(
             parent,
             height=190,
@@ -1124,17 +1103,10 @@ class FocusTreeApp:
         self._tree_drawn_depth: int | None = None
         self._tree_drawn_species: str | None = None
 
-    def _refresh_tree_culture_info(self, species: str | None = None) -> None:
-        selected = species or self.storage.current_tree_species()
-        culture = TREE_CULTURES.get(selected, TREE_CULTURES["oak"])
-        self.tree_culture_info_label.configure(text=culture.description())
-
     def _on_tree_species_selected(self, _event: tk.Event | None = None) -> None:
         selected_label = self.tree_species_var.get()
         species = TREE_SPECIES_KEYS.get(selected_label, "oak")
         self.storage.set_current_tree_species(species)
-        self.tree_species_combo.configure(state="disabled")
-        self._refresh_tree_culture_info(species)
         self._tree_drawn_species = None
         self._refresh_tree()
 
@@ -1173,9 +1145,6 @@ class FocusTreeApp:
         if self.session_id is not None and self.timer.is_running:
             growth += max(0, self.timer.elapsed_seconds() - self.session_saved_seconds)
         growth = min(8 * 60 * 60, growth)
-        if growth > 0:
-            self.storage.lock_species_if_tree_started()
-            self.tree_species_combo.configure(state="disabled")
         stage = (
             "mature" if growth >= 8 * 60 * 60
             else "young" if growth >= 2 * 60 * 60
@@ -1199,7 +1168,6 @@ class FocusTreeApp:
             TREE_SPECIES_LABELS.get(species, TREE_SPECIES_LABELS["oak"])
         )
         self._tree_display_species = species
-        self._refresh_tree_culture_info(species)
         if (
             stage != self._tree_drawn_stage
             or self._tree_split_depth != self._tree_drawn_depth
@@ -1428,23 +1396,17 @@ class FocusTreeApp:
                 culture = TREE_CULTURES.get(species, TREE_CULTURES["oak"])
                 weekly_fruits = int(item.get("weekly_fruits") or 0)
                 weekly_points = int(item.get("weekly_rating_points") or 0)
-                weekly_focus = int(item.get("weekly_focus_seconds") or 0)
+                lifetime_fruits = int(item.get("lifetime_fruits") or 0)
                 age_seconds = int(item.get("focus_age_seconds") or 0)
+                fruit_progress = int(item.get("fruit_progress_seconds") or 0)
                 remaining = max(0, 40 * 60 * 60 - age_seconds)
-                to_harvest = max(
-                    0, culture.weekly_threshold_seconds - weekly_focus
-                )
+                to_harvest = max(0, culture.fruit_interval_seconds - fruit_progress)
                 tree_status = (
-                    f"Фокус недели: {format_short_duration(weekly_focus)} / "
-                    f"{culture.weekly_level_hours} ч · "
-                    f"Урожай: {weekly_fruits} {culture.fruit_plural} "
-                    f"(+{weekly_points} очков) · "
+                    f"За неделю: {weekly_fruits} {culture.fruit_plural} "
+                    f"(+{weekly_points} очков) · Всего: {lifetime_fruits} · "
+                    f"Следующий урожай через {format_short_duration(to_harvest)} · "
                     f"До золотого: {format_short_duration(remaining)}"
                 )
-                if to_harvest:
-                    tree_status += (
-                        f" · До первого урожая: {format_short_duration(to_harvest)}"
-                    )
             status_label = tk.Label(
                 details,
                 text=tree_status,
@@ -1526,15 +1488,16 @@ class FocusTreeApp:
             culture = TREE_CULTURES.get(species, TREE_CULTURES["oak"])
             weekly_fruits = int(item.get("weekly_fruits") or 0)
             weekly_points = int(item.get("weekly_rating_points") or 0)
-            weekly_focus = int(item.get("weekly_focus_seconds") or 0)
+            lifetime_fruits = int(item.get("lifetime_fruits") or 0)
             age_seconds = int(item.get("focus_age_seconds") or 0)
+            fruit_progress = int(item.get("fruit_progress_seconds") or 0)
             remaining = max(0, 40 * 60 * 60 - age_seconds)
+            to_harvest = max(0, culture.fruit_interval_seconds - fruit_progress)
             label.configure(
                 text=(
-                    f"Фокус недели: {format_short_duration(weekly_focus)} / "
-                    f"{culture.weekly_level_hours} ч · "
-                    f"Урожай: {weekly_fruits} {culture.fruit_plural} "
-                    f"(+{weekly_points} очков) · "
+                    f"За неделю: {weekly_fruits} {culture.fruit_plural} "
+                    f"(+{weekly_points} очков) · Всего: {lifetime_fruits} · "
+                    f"Следующий урожай через {format_short_duration(to_harvest)} · "
                     f"До золотого: {format_short_duration(remaining)}"
                 )
             )
@@ -2019,6 +1982,7 @@ class FocusTreeApp:
 
         week_nav = tk.Frame(outer, bg=BACKGROUND)
         week_nav.pack(fill="x", pady=(0, 12))
+        self.stats_week_nav = week_nav
         self.previous_week_button = RoundedButton(
             week_nav, "‹", lambda: self._change_stats_week(-1),
             width=42, height=30, fill=GREEN_SOFT, hover_fill="#D7E4D3",
@@ -2050,6 +2014,12 @@ class FocusTreeApp:
             width=126, height=30, fill=GREEN_SOFT, hover_fill="#D7E4D3",
             foreground=TEXT, outline=BORDER, font=("Helvetica", 9),
         )
+        self.help_tab_button = RoundedButton(
+            self.stats_tabs, "Помощь", lambda: self._set_stats_mode("help"),
+            width=88, height=30, fill=GREEN_SOFT, hover_fill="#D7E4D3",
+            foreground=TEXT, outline=BORDER, font=("Helvetica", 9),
+        )
+        self.help_tab_button.pack(side="left")
 
         self.stats_content = tk.Frame(outer, bg=BACKGROUND)
         self.stats_content.pack(fill="x", expand=True)
@@ -2168,22 +2138,6 @@ class FocusTreeApp:
             panel, text="", bg=SURFACE, fg=MUTED, font=("Helvetica", 9)
         )
         self.weekly_progress_label.pack(anchor="w")
-        self.weekly_culture_level_label = tk.Label(
-            panel, text="", bg=SURFACE, fg=GREEN,
-            font=("Helvetica", 9, "bold"), justify="left", anchor="w",
-            wraplength=520,
-        )
-        self.weekly_culture_level_label.pack(anchor="w", pady=(5, 0))
-        self.weekly_culture_ladder_label = tk.Label(
-            panel,
-            text="Лесная шкала: " + " → ".join(
-                f"{culture.weekly_level_hours} ч {culture.label}"
-                for culture in WEEKLY_CULTURE_LADDER
-            ),
-            bg=SURFACE, fg=MUTED, font=("Helvetica", 8),
-            justify="left", anchor="w", wraplength=520,
-        )
-        self.weekly_culture_ladder_label.pack(anchor="w", pady=(2, 0))
         self.weekly_rating_label = tk.Label(
             panel, text="Рейтинг недели · 0",
             bg=SURFACE, fg=GREEN, font=("Helvetica", 10, "bold"),
@@ -2195,33 +2149,6 @@ class FocusTreeApp:
             wraplength=520, justify="left",
         )
         self.weekly_fruits_label.pack(anchor="w", pady=(2, 0))
-
-        culture_guide = tk.Frame(panel, bg=SURFACE)
-        culture_guide.pack(fill="x", pady=(12, 4))
-        tk.Label(
-            culture_guide,
-            text="КУЛЬТУРЫ И ИХ УРОЖАЙ",
-            bg=SURFACE, fg=TEXT, font=("Helvetica", 9, "bold"),
-        ).pack(anchor="w", pady=(0, 4))
-        self.culture_guide_labels: list[tk.Label] = []
-        for culture in WEEKLY_CULTURE_LADDER:
-            guide_row = tk.Label(
-                culture_guide,
-                text=f"{culture.label} · {culture.description()}",
-                bg=SURFACE, fg=MUTED, font=("Helvetica", 8),
-                justify="left", anchor="w", wraplength=520,
-            )
-            guide_row.pack(fill="x", anchor="w", pady=1)
-            self.culture_guide_labels.append(guide_row)
-
-        tk.Label(
-            culture_guide,
-            text="Порог проверяется по фокусу, накопленному за календарную неделю. "
-                 "До достижения порога плоды копятся, но очки не начисляются. "
-                 "После порога каждые следующие интервалы созревания добавляют урожай.",
-            bg=SURFACE, fg=MUTED, font=("Helvetica", 8),
-            justify="left", anchor="w", wraplength=520,
-        ).pack(fill="x", anchor="w", pady=(4, 0))
 
         tk.Label(
             panel,
@@ -2258,6 +2185,9 @@ class FocusTreeApp:
         self.stats_report_page = tk.Frame(self.stats_content, bg=BACKGROUND)
         self._build_week_report_page()
         self.stats_report_page.pack_forget()
+        self.stats_help_page = tk.Frame(self.stats_content, bg=BACKGROUND)
+        self._build_help_page()
+        self.stats_help_page.pack_forget()
         self._stats_panel_shell = panel_shell
         self._stats_summary_frame = summary
         summary.bind("<Configure>", self._resize_stats_summary)
@@ -2302,22 +2232,105 @@ class FocusTreeApp:
         self.report_tab_button.set_state(
             "disabled" if self.stats_mode == "report" else "normal"
         )
+        self.help_tab_button.set_state(
+            "disabled" if self.stats_mode == "help" else "normal"
+        )
 
     def _set_stats_mode(self, mode: str) -> None:
         if mode == "report" and not self._week_is_complete(self.stats_week_start):
             return
+        if mode not in {"week", "report", "help"}:
+            return
         self.stats_mode = mode
-        if mode == "report":
+        if mode == "help":
+            self._stats_panel_shell.pack_forget()
+            self.stats_report_page.pack_forget()
+            self.stats_help_page.pack(fill="x", expand=True)
+            self.stats_week_nav.pack_forget()
+        elif mode == "report":
+            self.stats_help_page.pack_forget()
+            self.stats_week_nav.pack(
+                fill="x", pady=(0, 12), before=self.stats_tabs
+            )
             self._stats_panel_shell.pack_forget()
             self.stats_report_page.pack(fill="x", expand=True)
             self._refresh_week_report()
         else:
+            self.stats_help_page.pack_forget()
             self.stats_report_page.pack_forget()
+            self.stats_week_nav.pack(
+                fill="x", pady=(0, 12), before=self.stats_tabs
+            )
             self._stats_panel_shell.pack(fill="both", expand=True)
             self._refresh_statistics()
         self._update_stats_tabs()
         self.main_scroll_canvas.yview_moveto(0)
         self.root.after_idle(self._update_main_scrollregion)
+
+    def _build_help_page(self) -> None:
+        page = self.stats_help_page
+        panel = tk.Frame(
+            page, bg=SURFACE, padx=18, pady=18,
+            highlightbackground=BORDER, highlightthickness=1,
+        )
+        panel.pack(fill="x")
+        tk.Label(
+            panel, text="Как работает выращивание",
+            bg=SURFACE, fg=TEXT, font=("Helvetica", 17, "bold"),
+        ).pack(anchor="w", pady=(0, 12))
+
+        instructions = (
+            ("1. Выбери породу",
+             "Породу можно менять в любой момент, даже если дерево уже растёт. "
+             "Накопленные часы не теряются. Порода закрепляется за деревом, "
+             "когда ты забираешь взрослое дерево в коллекцию."),
+            ("2. Вырасти дерево",
+             "На одно дерево нужно 8 часов активного фокуса. Паузы и время, "
+             "когда приложение закрыто, в рост не засчитываются. После 8 часов "
+             "нажми «Забрать дерево» — оно появится в коллекции."),
+            ("3. Получай урожай",
+             "Каждое дерево в коллекции накапливает собственное время фокуса. "
+             "Одна активная сессия продвигает урожай каждого собранного дерева. "
+             "Когда интервал породы завершится, дерево даст урожай и очки."),
+        )
+        for heading, explanation in instructions:
+            tk.Label(
+                panel, text=heading, bg=SURFACE, fg=GREEN,
+                font=("Helvetica", 10, "bold"),
+            ).pack(anchor="w", pady=(4, 2))
+            tk.Label(
+                panel, text=explanation, bg=SURFACE, fg=MUTED,
+                font=("Helvetica", 9), justify="left", anchor="w",
+                wraplength=620,
+            ).pack(fill="x", anchor="w", pady=(0, 4))
+
+        tk.Label(
+            panel, text="Интервалы урожая",
+            bg=SURFACE, fg=TEXT, font=("Helvetica", 11, "bold"),
+        ).pack(anchor="w", pady=(12, 5))
+        for culture in TREE_CULTURE_ORDER:
+            row = tk.Frame(panel, bg="#F7FAF5", padx=9, pady=7)
+            row.pack(fill="x", pady=3)
+            tk.Label(
+                row, text=culture.label, bg="#F7FAF5", fg=TEXT,
+                font=("Helvetica", 9, "bold"), width=9, anchor="w",
+            ).pack(side="left", anchor="nw")
+            tk.Label(
+                row, text=culture.description(), bg="#F7FAF5", fg=MUTED,
+                font=("Helvetica", 9), justify="left", anchor="w",
+                wraplength=520,
+            ).pack(side="left", fill="x", expand=True)
+
+        tk.Label(
+            panel,
+            text="После 40 часов активного фокуса уже собранное дерево становится "
+                 "золотым и перестаёт давать обычные плоды. Начиная со следующей "
+                 "полной календарной недели оно приносит +1 очко за неделю. "
+                 "Если в коллекции несколько деревьев, каждое из них получает "
+                 "одно и то же активное время фокуса.",
+            bg=SURFACE, fg=MUTED, font=("Helvetica", 9),
+            justify="left", anchor="w", wraplength=620,
+        ).pack(fill="x", anchor="w", pady=(12, 0))
 
     def _build_week_report_page(self) -> None:
         page = self.stats_report_page
@@ -2541,28 +2554,6 @@ class FocusTreeApp:
         self.weekly_goal_ratio = min(1.0, weekday_total / goal) if goal else 0.0
         self._draw_weekly_progress()
 
-        total_week_focus = weekday_total + weekend_bonus
-        ladder = weekly_culture_progress(total_week_focus)
-        current_culture = ladder["current"]
-        next_culture = ladder["next"]
-        if current_culture is None:
-            level_text = (
-                f"Уровень недели: 0/6 · до Дуба "
-                f"{format_short_duration(int(ladder['remaining_seconds']))}"
-            )
-        else:
-            level_text = (
-                f"Уровень недели: {ladder['level']}/6 · {current_culture.label}"
-            )
-            if next_culture is not None:
-                level_text += (
-                    f" · до {next_culture.label}: "
-                    f"{format_short_duration(int(ladder['remaining_seconds']))}"
-                )
-            else:
-                level_text += " · все шесть уровней пройдены"
-        self.weekly_culture_level_label.configure(text=level_text)
-
         rewards = self.storage.weekly_tree_rewards(start)
         self.weekly_rating_label.configure(
             text=f"Рейтинг недели · {rewards['rating']} очков"
@@ -2581,7 +2572,7 @@ class FocusTreeApp:
         if int(rewards["golden_points"]):
             fruit_text += f" · Золотые деревья: +{rewards['golden_points']}"
         self.weekly_fruits_label.configure(
-            text=f"Плоды дают очки по породе: {fruit_text}"
+            text=f"Урожай за неделю: {fruit_text}"
         )
 
         stability = self.storage.weekday_stability(start)
