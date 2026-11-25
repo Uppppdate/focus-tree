@@ -1219,14 +1219,18 @@ class FocusTreeApp:
         artwork_width = max(180, min(width - 36, 330))
         artwork_height = max(140, height - 12)
         species = getattr(self, "_tree_display_species", "oak")
-        artwork = self._render_cached_tree_photo(
-            species, artwork_width, artwork_height
+        stage = getattr(self, "_tree_display_stage", "sprout")
+        # Real photographs are used for mature trees; the live sprout and
+        # young stages keep their corresponding botanical illustrations.
+        artwork = (
+            self._render_cached_tree_photo(species, artwork_width, artwork_height)
+            if stage == "mature" else None
         )
         if artwork is None:
             artwork = render_tree_stage(
                 artwork_width,
                 artwork_height,
-                getattr(self, "_tree_display_stage", "sprout"),
+                stage,
                 species=species,
             )
         self._tree_photo = ImageTk.PhotoImage(artwork, master=self.root)
