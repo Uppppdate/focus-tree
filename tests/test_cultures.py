@@ -18,6 +18,7 @@ def test_each_culture_has_a_distinct_fruit_interval_and_score() -> None:
     assert TREE_CULTURES["oak"].points_per_fruit == 1
     assert TREE_CULTURES["apple"].points_per_fruit == 20
     assert TREE_CULTURES["cherry"].fruits_per_harvest == 13
+    assert TREE_CULTURES["cherry"].points_per_fruit == 70
 
 
 def test_harvest_payouts_grow_superlinearly_at_weekly_levels() -> None:
@@ -27,7 +28,7 @@ def test_harvest_payouts_grow_superlinearly_at_weekly_levels() -> None:
         "spruce": (6, 60),
         "apple": (8, 160),
         "pear": (5, 240),
-        "cherry": (13, 312),
+        "cherry": (13, 910),
     }
     for species, hours in zip(
         ("oak", "pine", "spruce", "apple", "pear", "cherry"),
@@ -45,7 +46,7 @@ def test_longest_crop_beats_any_single_shorter_crop_at_the_same_24_hours() -> No
     ]
     # Pear is the best shorter crop at 24 hours: 6 x 48 = 288 points.
     assert max(shorter_payouts) == 288
-    assert cherry == 312
+    assert cherry == 910
     assert cherry > max(shorter_payouts)
 
 
@@ -78,3 +79,17 @@ def test_weekly_culture_progress_caps_at_six_levels() -> None:
     assert progress["current"].species == "cherry"
     assert progress["next"] is None
     assert progress["remaining_seconds"] == 0
+
+
+
+def test_cherry_beats_one_tree_of_each_shorter_crop_combined_at_24_hours() -> None:
+    focus = 24 * 60 * 60
+    shorter_total = sum(
+        TREE_CULTURES[species].harvest_for_week(focus)[1]
+        for species in ("oak", "pine", "spruce", "apple", "pear")
+    )
+    cherry = TREE_CULTURES["cherry"].harvest_for_week(focus)[1]
+
+    assert shorter_total == 792
+    assert cherry == 910
+    assert cherry > shorter_total
