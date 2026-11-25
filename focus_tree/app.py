@@ -2445,6 +2445,10 @@ class FocusTreeApp:
         self.stats_week_label.configure(
             text=f"{start.strftime('%d.%m.%Y')} — {end.strftime('%d.%m.%Y')}"
         )
+        selected_goal_minutes = self.storage.weekly_goal_seconds(start) // 60
+        self.weekly_goal_label.configure(
+            text=f"Цель на будни · сейчас {selected_goal_minutes} мин"
+        )
         days = self.storage.weekly_stats(start)
         weekday_total = sum(int(item["focus_seconds"]) for item in days[:5])
         weekend_bonus = sum(int(item["focus_seconds"]) for item in days[5:])
