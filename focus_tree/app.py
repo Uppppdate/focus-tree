@@ -675,6 +675,7 @@ class FocusTreeApp:
         self._main_scroll_bindtag = f"FocusTreeScroll{id(self)}"
         self._legacy_wheel_remainder = 0.0
         self._stats_window: tk.Frame | None = None
+        self._stats_follow_current_week = True
         self._collection_window: tk.Toplevel | None = None
         self._displayed_date = date.today()
         self._tree_photo_cache_dir = data_directory() / "tree_photos"
@@ -1953,6 +1954,15 @@ class FocusTreeApp:
                 text=f"ЦЕЛЬ НА СЕГОДНЯ · {self.daily_goal_entry_value} мин"
             )
             self.daily_goal_entry.set_value("")
+            if (
+                self._stats_follow_current_week
+                and self.stats_week_start != self.storage.week_start(current_date)
+            ):
+                self.stats_week_start = self.storage.week_start(current_date)
+                if self._stats_window is not None and self._stats_window.winfo_exists():
+                    self._refresh_statistics()
+            if self._collection_window is not None and self._collection_window.winfo_exists():
+                self._refresh_tree_collection_statuses()
         self._refresh_goal(elapsed)
         self._refresh_tree()
 
@@ -2440,10 +2450,12 @@ class FocusTreeApp:
         self.show_main()
 
     def _change_stats_week(self, delta: int) -> None:
+        current_week = self.storage.week_start()
         candidate = self.stats_week_start + timedelta(days=7 * delta)
-        if candidate > self.storage.week_start():
+        if candidate > current_week:
             return
         self.stats_week_start = candidate
+        self._stats_follow_current_week = candidate == current_week
         self._update_stats_tabs()
         self._refresh_statistics()
 
