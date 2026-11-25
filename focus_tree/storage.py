@@ -717,6 +717,7 @@ class FocusStorage:
             baseline_per_week = sum(available_history) / len(available_history)
             suggested_goal = int(round((baseline_per_week * 1.10) / 1800) * 1800)
             suggested_goal = max(60 * 60, suggested_goal)
+            suggested_goal = min(MAX_WEEKLY_GOAL_SECONDS, suggested_goal)
         annual_seconds = weekday_total * 52
         return {
             "weekday_total": weekday_total,
