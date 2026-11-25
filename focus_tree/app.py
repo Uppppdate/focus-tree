@@ -1351,7 +1351,9 @@ class FocusTreeApp:
         self.collection_count_label.configure(
             text=f"Собрано деревьев: {len(items)}"
         )
-        self._collection_photos = []
+        self._collection_images: dict[int, ImageTk.PhotoImage] = {}
+        self._collection_previews: dict[int, tk.Canvas] = {}
+        self._collection_art_state: dict[int, tuple[int, bool]] = {}
         self._collection_status_labels: dict[int, tk.Label] = {}
         if not items:
             tk.Label(
@@ -1389,12 +1391,9 @@ class FocusTreeApp:
             )
             preview.pack(side="left", padx=(0, 12))
             golden = bool(item.get("is_golden"))
-            artwork = render_tree_stage(
-                112, 126, "mature", species=species, golden=golden
-            )
-            image_ref = ImageTk.PhotoImage(artwork, master=self.root)
-            self._collection_photos.append(image_ref)
-            preview.create_image(56, 126, image=image_ref, anchor="s")
+            tree_id = int(item["id"])
+            self._collection_previews[tree_id] = preview
+            self._draw_collection_tree_model(item, preview)
 
             details = tk.Frame(row, bg=GREEN_SOFT)
             details.pack(side="left", fill="both", expand=True)
@@ -1477,6 +1476,29 @@ class FocusTreeApp:
             button_ref["button"] = rename_button
             rename_button.pack(anchor="w")
 
+    def _draw_collection_tree_model(
+        self, item: dict[str, object], preview: tk.Canvas
+    ) -> None:
+        tree_id = int(item["id"])
+        species = str(item.get("species") or "oak")
+        golden = bool(item.get("is_golden"))
+        fruit_count = 0 if golden else int(item.get("weekly_fruits") or 0)
+        artwork = render_tree_stage(
+            112,
+            126,
+            "mature",
+            species=species,
+            golden=golden,
+            fruit_count=fruit_count,
+        )
+        image_ref = ImageTk.PhotoImage(artwork, master=self.root)
+        self._collection_images[tree_id] = image_ref
+        self._collection_art_state[tree_id] = (fruit_count, golden)
+        preview.delete("tree_model")
+        preview.create_image(
+            56, 126, image=image_ref, anchor="s", tags=("tree_model",)
+        )
+
     def _refresh_tree_collection_statuses(self) -> None:
         if (
             self._collection_window is None
@@ -1487,9 +1509,15 @@ class FocusTreeApp:
             label = self._collection_status_labels.get(int(item["id"]))
             if label is None or not label.winfo_exists():
                 continue
-            if bool(item.get("is_golden")):
+            golden = bool(item.get("is_golden"))
+            fruit_count = 0 if golden else int(item.get("weekly_fruits") or 0)
+            preview = self._collection_previews.get(int(item["id"]))
+            model_state = self._collection_art_state.get(int(item["id"]))
+            if preview is not None and model_state != (fruit_count, golden):
+                self._draw_collection_tree_model(item, preview)
+            if golden:
                 label.configure(
-                    text="Золотое дерево · +1 очко в неделю",
+                    text="Золотое дерево · +1 очко за полную неделю",
                     fg=GREEN,
                     font=("Helvetica", 9, "bold"),
                 )
