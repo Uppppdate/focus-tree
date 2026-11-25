@@ -1307,6 +1307,9 @@ class FocusTreeApp:
         self._tree_fill_ratio = min(1.0, growth / (8 * 60 * 60))
         self._draw_tree_progress()
         species = self.storage.current_tree_species()
+        self.tree_species_var.set(
+            TREE_SPECIES_LABELS.get(species, TREE_SPECIES_LABELS["oak"])
+        )
         self._tree_display_species = species
         if (
             stage != self._tree_drawn_stage
@@ -2166,7 +2169,7 @@ class FocusTreeApp:
             messagebox.showerror(
                 "Цель на неделю",
                 f"Не удалось сохранить цель: {exc}",
-                parent=self._stats_window,
+                parent=self.root,
             )
 
     def _refresh_statistics(self) -> None:
