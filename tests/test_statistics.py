@@ -276,16 +276,20 @@ def test_collected_trees_produce_fruit_only_from_new_active_focus_time(tmp_path)
 
     assert tree_id is not None
     session_id = storage.create_session()
-    storage.save_progress(session_id, 60 * 60, "active")
-    assert storage.tree_collection()[0]["weekly_fruits"] == 0
-    storage.save_progress(session_id, 2 * 60 * 60, "paused")
-
+    storage.save_progress(session_id, 15 * 60 * 60, "paused")
     tree = storage.tree_collection()[0]
-    assert tree["weekly_fruits"] == 1
-    assert tree["focus_age_seconds"] == 2 * 60 * 60
+    assert tree["weekly_fruits"] == 0
+    assert tree["weekly_rating_points"] == 0
+
+    storage.save_progress(session_id, 16 * 60 * 60, "paused")
+    tree = storage.tree_collection()[0]
+    assert tree["weekly_fruits"] == 8
+    assert tree["weekly_rating_points"] == 160
+    assert tree["focus_age_seconds"] == 16 * 60 * 60
     rewards = storage.weekly_tree_rewards()
-    assert rewards["fruit_counts"] == {"apple": 1}
-    assert rewards["rating"] == 1
+    assert rewards["fruit_counts"] == {"apple": 8}
+    assert rewards["fruit_point_breakdown"] == {"apple": 160}
+    assert rewards["rating"] == 160
     storage.close()
 
 
@@ -303,7 +307,7 @@ def test_tree_turns_golden_after_forty_focus_hours_and_bonus_starts_next_week(tm
     tree = storage.tree_collection()[0]
     assert tree["is_golden"] == 1
     assert tree["focus_age_seconds"] == 40 * 60 * 60
-    assert tree["lifetime_fruits"] == 20
+    assert tree["lifetime_fruits"] == 40
 
     current_week = storage.week_start()
     current = storage.weekly_tree_rewards(current_week)
@@ -353,21 +357,21 @@ def test_tree_weekly_yield_is_separate_for_each_week(tmp_path) -> None:
     growing = storage.create_session()
     storage.save_progress(growing, 8 * 60 * 60, "paused")
     storage.complete_session(growing, 8 * 60 * 60)
-    storage.set_current_tree_species("pear")
-    tree_id = storage.collect_mature_tree("Груша")
+    storage.set_current_tree_species("oak")
+    tree_id = storage.collect_mature_tree("Дуб")
     assert tree_id is not None
 
     first_week = date(2026, 11, 2)
     second_week = first_week + timedelta(days=7)
     with storage._connection:
-        storage._add_tree_focus_rewards(first_week, 2 * 60 * 60)
-    assert storage.weekly_tree_rewards(first_week)["rating"] == 1
+        storage._add_tree_focus_rewards(first_week, 4 * 60 * 60)
+    assert storage.weekly_tree_rewards(first_week)["rating"] == 8
     assert storage.weekly_tree_rewards(second_week)["rating"] == 0
 
     with storage._connection:
-        storage._add_tree_focus_rewards(second_week, 2 * 60 * 60)
-    assert storage.weekly_tree_rewards(first_week)["rating"] == 1
-    assert storage.weekly_tree_rewards(second_week)["rating"] == 1
+        storage._add_tree_focus_rewards(second_week, 4 * 60 * 60)
+    assert storage.weekly_tree_rewards(first_week)["rating"] == 8
+    assert storage.weekly_tree_rewards(second_week)["rating"] == 8
     storage.close()
 
 
@@ -381,8 +385,12 @@ def test_species_picker_lock_survives_restart_and_unlocks_after_collect(tmp_path
     reopened = FocusStorage(database)
     assert reopened.current_tree_species() == "cherry"
     assert reopened.current_tree_species_locked()
+    reopened.unlock_species_if_tree_unstarted()
+    assert not reopened.current_tree_species_locked()
+
     growing = reopened.create_session()
     reopened.save_progress(growing, 8 * 60 * 60, "paused")
+    assert reopened.current_tree_species_locked()
     tree_id = reopened.collect_mature_tree("Вишня")
     assert tree_id is not None
     assert not reopened.current_tree_species_locked()
