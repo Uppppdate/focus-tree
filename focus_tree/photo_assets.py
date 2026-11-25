@@ -20,9 +20,8 @@ from PIL import Image, ImageOps
 TREE_PHOTO_SOURCES = {
     "oak": {
         "url": (
-            "https://upload.wikimedia.org/wikipedia/commons/thumb/f/f4/"
-            "Tukes_Valley_Middle_School_Old_Oak_Tree.jpg/"
-            "960px-Tukes_Valley_Middle_School_Old_Oak_Tree.jpg"
+            "https://upload.wikimedia.org/wikipedia/commons/f/f4/"
+            "Tukes_Valley_Middle_School_Old_Oak_Tree.jpg"
         ),
         "title": "Tukes Valley Middle School Old Oak Tree.jpg",
         "author": "Ryedilley",
@@ -72,8 +71,8 @@ TREE_PHOTO_SOURCES = {
     },
     "cherry": {
         "url": (
-            "https://upload.wikimedia.org/wikipedia/commons/thumb/7/7f/"
-            "Wild_Cherry_tree.jpg/1280px-Wild_Cherry_tree.jpg"
+            "https://upload.wikimedia.org/wikipedia/commons/7/7f/"
+            "Wild_Cherry_tree.jpg"
         ),
         "title": "Wild Cherry tree.jpg",
         "author": "Iurieph",
