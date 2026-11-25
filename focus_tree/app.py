@@ -43,6 +43,14 @@ TREE_SPECIES_LABELS = {
     "cherry": "Вишня",
 }
 TREE_SPECIES_KEYS = {label: key for key, label in TREE_SPECIES_LABELS.items()}
+TREE_FRUIT_LABELS = {
+    "oak": "жёлудей",
+    "pine": "сосновых шишек",
+    "spruce": "еловых шишек",
+    "apple": "яблок",
+    "pear": "груш",
+    "cherry": "вишен",
+}
 
 QUOTES = (
     "Не нужно ускорять рост дерева — достаточно возвращаться к нему каждый день.",
@@ -1101,6 +1109,7 @@ class FocusTreeApp:
         selected_label = self.tree_species_var.get()
         species = TREE_SPECIES_KEYS.get(selected_label, "oak")
         self.storage.set_current_tree_species(species)
+        self.tree_species_combo.configure(state="disabled")
         self._tree_drawn_species = None
         self._refresh_tree()
 
@@ -1231,6 +1240,7 @@ class FocusTreeApp:
         if tree_id is None:
             return
         self._status_override = f"«{name}» добавлено в коллекцию!"
+        self.tree_species_combo.configure(state="readonly")
         self._refresh_view()
         if self._collection_window is not None and self._collection_window.winfo_exists():
             self._refresh_tree_collection()
@@ -1341,8 +1351,9 @@ class FocusTreeApp:
                 bd=0,
             )
             preview.pack(side="left", padx=(0, 12))
+            golden = bool(item.get("is_golden"))
             artwork = render_tree_stage(
-                104, 120, "mature", species=species
+                104, 120, "mature", species=species, golden=golden
             )
             photo = ImageTk.PhotoImage(artwork, master=self.root)
             self._collection_photos.append(photo)
@@ -1374,7 +1385,27 @@ class FocusTreeApp:
                 bg=GREEN_SOFT,
                 fg=MUTED,
                 font=("Helvetica", 9),
-            ).pack(anchor="w", pady=(4, 7))
+            ).pack(anchor="w", pady=(4, 3))
+            if golden:
+                tree_status = "Золотое дерево · +1 очко в неделю"
+            else:
+                weekly_fruits = int(item.get("weekly_fruits") or 0)
+                age_seconds = int(item.get("focus_age_seconds") or 0)
+                fruit_label = TREE_FRUIT_LABELS.get(species, "плодов")
+                remaining = max(0, 40 * 60 * 60 - age_seconds)
+                tree_status = (
+                    f"Урожай недели: {weekly_fruits} {fruit_label} · "
+                    f"До золотого: {format_short_duration(remaining)}"
+                )
+            tk.Label(
+                details,
+                text=tree_status,
+                bg=GREEN_SOFT,
+                fg=GREEN if golden else MUTED,
+                font=("Helvetica", 9, "bold" if golden else "normal"),
+                wraplength=260,
+                justify="left",
+            ).pack(anchor="w", pady=(0, 6))
             button_ref: dict[str, tk.Widget] = {}
             rename_button = RoundedButton(
                 details,
@@ -1638,6 +1669,7 @@ class FocusTreeApp:
             return
         try:
             self.storage.clear_all_focus_time()
+            self.tree_species_combo.configure(state="readonly")
             self._stop_shimmer()
             self.session_id = None
             self.session_saved_seconds = 0
