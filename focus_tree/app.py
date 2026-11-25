@@ -11,7 +11,7 @@ import tkinter as tk
 import tkinter.font as tkfont
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from tkinter import messagebox, simpledialog
+from tkinter import messagebox, simpledialog, ttk
 
 from PIL import Image, ImageChops, ImageDraw, ImageTk
 
@@ -32,6 +32,16 @@ BORDER = "#E1E8DE"
 BAR_BACKGROUND = "#EAF0E7"
 BAR_FILL = "#7FA886"
 BUTTON_TEXT = "#F0F5EC"
+
+TREE_SPECIES_LABELS = {
+    "oak": "Дуб",
+    "pine": "Сосна",
+    "spruce": "Ель",
+    "apple": "Яблоня",
+    "pear": "Груша",
+    "cherry": "Вишня",
+}
+TREE_SPECIES_KEYS = {label: key for key, label in TREE_SPECIES_LABELS.items()}
 
 QUOTES = (
     ("Потерянное время никогда не вернёшь.", "Бенджамин Франклин"),
@@ -805,7 +815,7 @@ class FocusTreeApp:
         self._shimmer_after_id: str | None = None
         self._main_scroll_bindtag = f"FocusTreeScroll{id(self)}"
         self._legacy_wheel_remainder = 0.0
-        self._stats_window: tk.Toplevel | None = None
+        self._stats_window: tk.Frame | None = None
         self._collection_window: tk.Toplevel | None = None
         self._displayed_date = date.today()
 
@@ -877,9 +887,11 @@ class FocusTreeApp:
         self.main_content.bind("<Configure>", self._update_main_scrollregion)
         self.main_scroll_canvas.bind("<Configure>", self._resize_main_scroll_content)
 
+        self.main_page = tk.Frame(self.main_content, bg=BACKGROUND)
+        self.main_page.pack(fill="x")
         quote_text, quote_author = self._quote
         self.quote_label = tk.Label(
-            self.main_content,
+            self.main_page,
             text=f"«  {quote_text}  »",
             bg=BACKGROUND,
             fg=TEXT,
@@ -890,7 +902,7 @@ class FocusTreeApp:
         )
         self.quote_label.pack(fill="x", pady=(4, 0))
         tk.Label(
-            self.main_content,
+            self.main_page,
             text=f"— {quote_author}",
             bg=BACKGROUND,
             fg=MUTED,
@@ -898,7 +910,7 @@ class FocusTreeApp:
         ).pack(pady=(3, 10))
 
         self.card_canvas = tk.Canvas(
-            self.main_content,
+            self.main_page,
             height=650,
             bg=BACKGROUND,
             highlightthickness=0,
@@ -1166,6 +1178,18 @@ class FocusTreeApp:
             font=("Helvetica", 10, "bold"),
         )
         self.tree_stage_label.pack(side="right")
+        self.tree_species_combo = ttk.Combobox(
+            header,
+            textvariable=self.tree_species_var,
+            values=tuple(TREE_SPECIES_LABELS.values()),
+            state="readonly",
+            width=12,
+            font=("Helvetica", 9),
+        )
+        self.tree_species_combo.pack(side="right", padx=(0, 10))
+        self.tree_species_combo.bind(
+            "<<ComboboxSelected>>", self._on_tree_species_selected
+        )
 
         self.tree_canvas = tk.Canvas(
             parent,
@@ -1222,6 +1246,17 @@ class FocusTreeApp:
         self.collection_button.pack(side="left", padx=5)
         self._tree_drawn_stage: str | None = None
         self._tree_drawn_depth: int | None = None
+        self._tree_drawn_species: str | None = None
+        self.tree_species_var = tk.StringVar(
+            value=self.storage.current_tree_species()
+        )
+
+    def _on_tree_species_selected(self, _event: tk.Event | None = None) -> None:
+        selected_label = self.tree_species_var.get()
+        species = TREE_SPECIES_KEYS.get(selected_label, "oak")
+        self.storage.set_current_tree_species(species)
+        self._tree_drawn_species = None
+        self._refresh_tree()
 
     def _draw_tree(self, _event: tk.Event | None = None) -> None:
         if not hasattr(self, "tree_canvas"):
@@ -1239,6 +1274,7 @@ class FocusTreeApp:
             max(180, min(width - 36, 330)),
             max(140, height - 12),
             getattr(self, "_tree_display_stage", "sprout"),
+            species=getattr(self, "_tree_display_species", "oak"),
         )
         self._tree_photo = ImageTk.PhotoImage(artwork, master=self.root)
         canvas.create_image(
@@ -1268,12 +1304,16 @@ class FocusTreeApp:
         )
         self._tree_fill_ratio = min(1.0, growth / (8 * 60 * 60))
         self._draw_tree_progress()
+        species = self.storage.current_tree_species()
+        self._tree_display_species = species
         if (
             stage != self._tree_drawn_stage
             or self._tree_split_depth != self._tree_drawn_depth
+            or species != self._tree_drawn_species
         ):
             self._tree_drawn_stage = stage
             self._tree_drawn_depth = self._tree_split_depth
+            self._tree_drawn_species = species
             self._draw_tree()
         self.collect_tree_button.set_state(
             "normal" if stage == "mature" else "disabled"
@@ -1806,22 +1846,36 @@ class FocusTreeApp:
                 )
 
     def open_statistics(self) -> None:
+        if self._stats_window is None or not self._stats_window.winfo_exists():
+            self.stats_week_start = self.storage.week_start()
+            self._stats_window = tk.Frame(
+                self.main_content, bg=BACKGROUND, padx=22, pady=18
+            )
+            self._build_statistics_page()
+
+        self.main_page.pack_forget()
+        self._stats_window.pack(fill="x")
+        self.statistics_button.set_text("На главную")
+        self.statistics_button.command = self.show_main
+        self.main_scroll_canvas.yview_moveto(0)
+        self.root.after_idle(self._update_main_scrollregion)
+        self._refresh_statistics()
+
+    def show_main(self) -> None:
         if self._stats_window is not None and self._stats_window.winfo_exists():
-            self._stats_window.lift()
-            self._refresh_statistics()
+            self._stats_window.pack_forget()
+        self.main_page.pack(fill="x")
+        self.statistics_button.set_text("Статистика")
+        self.statistics_button.command = self.open_statistics
+        self.main_scroll_canvas.yview_moveto(0)
+        self.root.after_idle(self._update_main_scrollregion)
+
+    def _build_statistics_page(self) -> None:
+        window = self._stats_window
+        if window is None:
             return
-
-        window = tk.Toplevel(self.root)
-        self._stats_window = window
-        window.title("Focus Tree — статистика")
-        window.geometry("860x900")
-        window.minsize(760, 820)
-        window.configure(bg=BACKGROUND)
-        self.stats_week_start = self.storage.week_start()
-        window.protocol("WM_DELETE_WINDOW", self._close_statistics)
-
-        outer = tk.Frame(window, bg=BACKGROUND, padx=22, pady=18)
-        outer.pack(fill="both", expand=True)
+        outer = tk.Frame(window, bg=BACKGROUND, padx=0, pady=0)
+        outer.pack(fill="x", expand=True)
         tk.Label(
             outer,
             text="Статистика",
@@ -2007,9 +2061,7 @@ class FocusTreeApp:
         ).pack(side="left", padx=(0, 12))
 
     def _close_statistics(self) -> None:
-        if self._stats_window is not None:
-            self._stats_window.destroy()
-        self._stats_window = None
+        self.show_main()
 
     def _change_stats_week(self, delta: int) -> None:
         self.stats_week_start += timedelta(days=7 * delta)
