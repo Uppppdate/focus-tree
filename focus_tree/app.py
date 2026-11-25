@@ -1531,11 +1531,14 @@ class FocusTreeApp:
                 fg=MUTED,
                 font=("Helvetica", 9),
             ).pack(anchor="w", pady=(4, 7))
-            RoundedButton(
+            rename_button = RoundedButton(
                 details,
                 "Переименовать",
-                lambda tree_id=int(item["id"]), old_name=str(item.get("name") or ""):
-                    self.rename_tree_in_collection(tree_id, old_name),
+                lambda tree_id=int(item["id"]), old_name=str(item.get("name") or ""),
+                       parent=details, title=name_label:
+                    self._show_tree_rename_editor(
+                        tree_id, old_name, parent, title, rename_button
+                    ),
                 width=116,
                 height=27,
                 fill="#F4F7F1",
@@ -1543,27 +1546,71 @@ class FocusTreeApp:
                 foreground=TEXT,
                 outline=BORDER,
                 font=("Helvetica", 9),
-            ).pack(anchor="w")
-
-    def rename_tree_in_collection(self, tree_id: int, current_name: str) -> None:
-        new_name = simpledialog.askstring(
-            "Переименовать дерево",
-            "Новое название дерева:",
-            initialvalue=current_name,
-            parent=self._collection_window,
-        )
-        if new_name is None:
-            return
-        clean_name = " ".join(new_name.split())
-        if not clean_name or len(clean_name) > 40:
-            messagebox.showwarning(
-                "Название дерева",
-                "Введите название длиной от 1 до 40 символов.",
-                parent=self._collection_window,
             )
-            return
-        if self.storage.rename_collected_tree(tree_id, clean_name):
-            self._refresh_tree_collection()
+            rename_button.pack(anchor="w")
+
+    def _show_tree_rename_editor(
+        self,
+        tree_id: int,
+        current_name: str,
+        parent: tk.Widget,
+        name_label: tk.Widget,
+        rename_button: tk.Widget,
+    ) -> None:
+        name_label.pack_forget()
+        rename_button.pack_forget()
+        editor = tk.Frame(parent, bg=GREEN_SOFT)
+        editor.pack(anchor="w", fill="x", pady=(8, 0))
+        entry = tk.Entry(
+            editor,
+            width=18,
+            relief="flat",
+            bd=0,
+            bg="#F8FAF6",
+            fg=TEXT,
+            insertbackground=GREEN,
+            font=("Helvetica", 10),
+        )
+        entry.insert(0, current_name)
+        entry.pack(side="left", ipady=5, padx=(0, 6))
+        entry.selection_range(0, "end")
+        entry.focus_set()
+
+        def save_name() -> None:
+            name = " ".join(entry.get().split())
+            if not name or len(name) > 40:
+                entry.configure(fg="#D98F91")
+                return
+            if self.storage.rename_collected_tree(tree_id, name):
+                self._refresh_tree_collection()
+
+        def cancel_edit() -> None:
+            editor.destroy()
+            name_label.pack(anchor="w", pady=(9, 3))
+            rename_button.pack(anchor="w")
+
+        RoundedButton(
+            editor,
+            "Сохранить",
+            save_name,
+            width=82,
+            height=27,
+            fill=GREEN,
+            hover_fill=GREEN_HOVER,
+            font=("Helvetica", 9),
+        ).pack(side="left", padx=(0, 5))
+        RoundedButton(
+            editor,
+            "Отмена",
+            cancel_edit,
+            width=70,
+            height=27,
+            fill="#F4F7F1",
+            hover_fill="#E7EFE3",
+            foreground=TEXT,
+            outline=BORDER,
+            font=("Helvetica", 9),
+        ).pack(side="left")
 
     def _close_tree_collection(self) -> None:
         if getattr(self, "_collection_window", None) is not None:
