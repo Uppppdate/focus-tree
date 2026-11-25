@@ -345,3 +345,45 @@ def test_completed_week_report_rejects_the_current_incomplete_week(tmp_path) -> 
     else:
         raise AssertionError("The current week must not have a final report")
     storage.close()
+
+
+
+def test_tree_weekly_yield_is_separate_for_each_week(tmp_path) -> None:
+    storage = FocusStorage(tmp_path / "focus.sqlite3")
+    growing = storage.create_session()
+    storage.save_progress(growing, 8 * 60 * 60, "paused")
+    storage.complete_session(growing, 8 * 60 * 60)
+    storage.set_current_tree_species("pear")
+    tree_id = storage.collect_mature_tree("Груша")
+    assert tree_id is not None
+
+    first_week = date(2026, 11, 2)
+    second_week = first_week + timedelta(days=7)
+    with storage._connection:
+        storage._add_tree_focus_rewards(first_week, 2 * 60 * 60)
+    assert storage.weekly_tree_rewards(first_week)["rating"] == 1
+    assert storage.weekly_tree_rewards(second_week)["rating"] == 0
+
+    with storage._connection:
+        storage._add_tree_focus_rewards(second_week, 2 * 60 * 60)
+    assert storage.weekly_tree_rewards(first_week)["rating"] == 1
+    assert storage.weekly_tree_rewards(second_week)["rating"] == 1
+    storage.close()
+
+
+def test_species_picker_lock_survives_restart_and_unlocks_after_collect(tmp_path) -> None:
+    database = tmp_path / "focus.sqlite3"
+    storage = FocusStorage(database)
+    storage.set_current_tree_species("cherry")
+    assert storage.current_tree_species_locked()
+    storage.close()
+
+    reopened = FocusStorage(database)
+    assert reopened.current_tree_species() == "cherry"
+    assert reopened.current_tree_species_locked()
+    growing = reopened.create_session()
+    reopened.save_progress(growing, 8 * 60 * 60, "paused")
+    tree_id = reopened.collect_mature_tree("Вишня")
+    assert tree_id is not None
+    assert not reopened.current_tree_species_locked()
+    reopened.close()
