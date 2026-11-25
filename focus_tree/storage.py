@@ -703,7 +703,7 @@ class FocusStorage:
         ) / 5
         weekday_stddev = pstdev(weekday_values)
         weekend_bonus = sum(int(item["focus_seconds"]) for item in days[5:])
-        target = self.weekly_goal_seconds()
+        target = self.weekly_goal_seconds(start)
         deviation = weekday_total - target
         previous_totals: list[int] = []
         for offset in range(1, 5):
