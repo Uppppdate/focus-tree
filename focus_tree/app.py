@@ -1451,6 +1451,7 @@ class FocusTreeApp:
             return
         for child in self.collection_items_frame.winfo_children():
             child.destroy()
+
         items = self.storage.tree_collection()
         self.collection_count_label.configure(
             text=f"Собрано деревьев: {len(items)}"
@@ -1466,26 +1467,98 @@ class FocusTreeApp:
                 justify="center",
             ).pack(fill="x", pady=28)
             return
+
+        self._collection_photos = []
         for item in items:
             collected_at = datetime.fromisoformat(str(item["collected_at"]))
+            species = str(item.get("species") or "oak")
+            species_label = TREE_SPECIES_LABELS.get(species, TREE_SPECIES_LABELS["oak"])
             card = RoundedPanel(
-                self.collection_items_frame, fill=GREEN_SOFT, height=76, padding=11
+                self.collection_items_frame,
+                fill=GREEN_SOFT,
+                height=148,
+                padding=10,
             )
-            card.pack(fill="x", pady=5)
-            tk.Label(
-                card.content,
+            card.pack(fill="x", pady=6)
+
+            row = tk.Frame(card.content, bg=GREEN_SOFT)
+            row.pack(fill="both", expand=True)
+            preview = tk.Canvas(
+                row,
+                width=112,
+                height=126,
+                bg=GREEN_SOFT,
+                highlightthickness=0,
+                bd=0,
+            )
+            preview.pack(side="left", padx=(0, 12))
+            artwork = render_tree_stage(
+                104, 120, "mature", species=species
+            )
+            photo = ImageTk.PhotoImage(artwork, master=self.root)
+            self._collection_photos.append(photo)
+            preview.create_image(56, 122, image=photo, anchor="s")
+
+            details = tk.Frame(row, bg=GREEN_SOFT)
+            details.pack(side="left", fill="both", expand=True)
+            name_label = tk.Label(
+                details,
                 text=str(item.get("name") or f"Дерево №{item['id']}"),
                 bg=GREEN_SOFT,
                 fg=TEXT,
-                font=("Helvetica", 11, "bold"),
+                font=("Helvetica", 12, "bold"),
+                anchor="w",
+                justify="left",
+                wraplength=250,
+            )
+            name_label.pack(anchor="w", pady=(9, 3))
+            tk.Label(
+                details,
+                text=species_label,
+                bg=GREEN_SOFT,
+                fg=GREEN,
+                font=("Helvetica", 10, "bold"),
             ).pack(anchor="w")
             tk.Label(
-                card.content,
-                text=f"Добавлено {collected_at.strftime('%d.%m.%Y')} · 8 ч фокуса",
+                details,
+                text=f"Выращено {collected_at.strftime('%d.%m.%Y')} · 8 ч фокуса",
                 bg=GREEN_SOFT,
                 fg=MUTED,
                 font=("Helvetica", 9),
-            ).pack(anchor="w", pady=(3, 0))
+            ).pack(anchor="w", pady=(4, 7))
+            RoundedButton(
+                details,
+                "Переименовать",
+                lambda tree_id=int(item["id"]), old_name=str(item.get("name") or ""):
+                    self.rename_tree_in_collection(tree_id, old_name),
+                width=116,
+                height=27,
+                fill="#F4F7F1",
+                hover_fill="#E7EFE3",
+                foreground=TEXT,
+                outline=BORDER,
+                font=("Helvetica", 9),
+            ).pack(anchor="w")
+
+    def rename_tree_in_collection(self, tree_id: int, current_name: str) -> None:
+        new_name = simpledialog.askstring(
+            "Переименовать дерево",
+            "Новое название дерева:",
+            initialvalue=current_name,
+            parent=self._collection_window,
+        )
+        if new_name is None:
+            return
+        clean_name = " ".join(new_name.split())
+        if not clean_name or len(clean_name) > 40:
+            messagebox.showwarning(
+                "Название дерева",
+                "Введите название длиной от 1 до 40 символов.",
+                parent=self._collection_window,
+            )
+            return
+        if self.storage.rename_collected_tree(tree_id, clean_name):
+            self._refresh_tree_collection()
 
     def _close_tree_collection(self) -> None:
         if getattr(self, "_collection_window", None) is not None:
