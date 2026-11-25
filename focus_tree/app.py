@@ -1220,11 +1220,14 @@ class FocusTreeApp:
         artwork_height = max(140, height - 12)
         species = getattr(self, "_tree_display_species", "oak")
         stage = getattr(self, "_tree_display_stage", "sprout")
-        # Real photographs are used for mature trees; the live sprout and
-        # young stages keep their corresponding botanical illustrations.
+        # The sprout remains a small illustration. Young and mature trees
+        # use the real selected species photograph at different scales.
+        if stage == "young":
+            artwork_width = min(220, int(artwork_width * 0.68))
+            artwork_height = min(150, int(artwork_height * 0.82))
         artwork = (
             self._render_cached_tree_photo(species, artwork_width, artwork_height)
-            if stage == "mature" else None
+            if stage in {"young", "mature"} else None
         )
         if artwork is None:
             artwork = render_tree_stage(
