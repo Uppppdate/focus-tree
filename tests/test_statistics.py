@@ -387,3 +387,27 @@ def test_species_picker_lock_survives_restart_and_unlocks_after_collect(tmp_path
     assert tree_id is not None
     assert not reopened.current_tree_species_locked()
     reopened.close()
+
+
+
+def test_weekly_goals_are_frozen_for_each_week(tmp_path) -> None:
+    storage = FocusStorage(tmp_path / "focus.sqlite3")
+    current_week = storage.week_start()
+    previous_week = current_week - timedelta(days=7)
+
+    storage.set_weekly_goal_seconds(22 * 60 * 60, current_week)
+    assert storage.weekly_goal_seconds(current_week) == 22 * 60 * 60
+
+    # First view of an older week takes the default in effect at that time.
+    assert storage.weekly_goal_seconds(previous_week) == 22 * 60 * 60
+
+    # Updating this week's goal must not rewrite the earlier week's snapshot.
+    storage.set_weekly_goal_seconds(25 * 60 * 60, current_week)
+    assert storage.weekly_goal_seconds(current_week) == 25 * 60 * 60
+    assert storage.weekly_goal_seconds(previous_week) == 22 * 60 * 60
+
+    # Editing an older report is local to that week, not the future default.
+    storage.set_weekly_goal_seconds(18 * 60 * 60, previous_week)
+    assert storage.weekly_goal_seconds(previous_week) == 18 * 60 * 60
+    assert storage.weekly_goal_seconds(current_week) == 25 * 60 * 60
+    storage.close()
