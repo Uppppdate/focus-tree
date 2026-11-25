@@ -421,3 +421,53 @@ def test_weekly_goals_are_frozen_for_each_week(tmp_path) -> None:
     assert storage.weekly_goal_seconds(previous_week) == 18 * 60 * 60
     assert storage.weekly_goal_seconds(current_week) == 25 * 60 * 60
     storage.close()
+
+def test_schema_upgrade_preserves_progress_toward_next_harvest(tmp_path) -> None:
+    database = tmp_path / "legacy-fruit-progress.sqlite3"
+    storage = FocusStorage(database)
+    growing = storage.create_session()
+    storage.save_progress(growing, 8 * 60 * 60, "paused")
+    storage.set_current_tree_species("cherry")
+    tree_id = storage.collect_mature_tree("Старая вишня")
+    assert tree_id is not None
+
+    with storage._connection:
+        storage._connection.execute(
+            """
+            UPDATE tree_collection
+            SET focus_age_seconds = ?, fruit_progress_seconds = 0
+            WHERE id = ?
+            """,
+            (17 * 60 * 60, tree_id),
+        )
+        storage._connection.execute("PRAGMA user_version = 10")
+    storage.close()
+
+    upgraded = FocusStorage(database)
+    tree = upgraded.tree_collection()[0]
+    assert tree["focus_age_seconds"] == 17 * 60 * 60
+    assert tree["fruit_progress_seconds"] == 60 * 60
+    upgraded.close()
+
+
+def test_every_collected_tree_tracks_its_own_harvest_clock(tmp_path) -> None:
+    storage = FocusStorage(tmp_path / "focus.sqlite3")
+    grow = storage.create_session()
+    storage.save_progress(grow, 8 * 60 * 60, "paused")
+    storage.set_current_tree_species("oak")
+    oak_id = storage.collect_mature_tree("Дуб")
+
+    storage.save_progress(grow, 16 * 60 * 60, "paused")
+    storage.set_current_tree_species("apple")
+    apple_id = storage.collect_mature_tree("Яблоня")
+    assert oak_id is not None and apple_id is not None
+
+    session = storage.create_session()
+    storage.save_progress(session, 2 * 60 * 60, "paused")
+
+    trees = {item["id"]: item for item in storage.tree_collection()}
+    assert trees[oak_id]["lifetime_fruits"] == 4
+    assert trees[apple_id]["lifetime_fruits"] == 1
+    assert trees[oak_id]["fruit_progress_seconds"] == 0
+    assert trees[apple_id]["fruit_progress_seconds"] == 0
+    storage.close()
