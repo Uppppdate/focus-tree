@@ -1956,6 +1956,7 @@ class FocusTreeApp:
             self.daily_goal_entry.set_value("")
             if (
                 self._stats_follow_current_week
+                and getattr(self, "stats_week_start", None) is not None
                 and self.stats_week_start != self.storage.week_start(current_date)
             ):
                 self.stats_week_start = self.storage.week_start(current_date)
