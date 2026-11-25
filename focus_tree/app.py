@@ -2064,7 +2064,7 @@ class FocusTreeApp:
         current_weekly_goal = self.storage.weekly_goal_seconds() // 60
         self.weekly_goal_label = tk.Label(
             goal_row,
-            text=f"Цель на неделю · сейчас {current_weekly_goal} мин",
+            text=f"Цель на будни · сейчас {current_weekly_goal} мин",
             bg=SURFACE,
             fg=MUTED,
             font=("Helvetica", 10),
@@ -2259,7 +2259,7 @@ class FocusTreeApp:
             fg=TEXT,
             font=("Helvetica", 18, "bold"),
         ).pack(anchor="w", pady=(4, 3))
-        tk.Label(
+        self.report_intro_label = tk.Label(
             page,
             text="Главный результат — понедельник–пятница. Суббота и воскресенье "
                  "добавляются как бонус и не влияют на выполнение основной цели.",
@@ -2268,7 +2268,9 @@ class FocusTreeApp:
             font=("Helvetica", 10),
             justify="left",
             wraplength=650,
-        ).pack(anchor="w", pady=(0, 12))
+        )
+        self.report_intro_label.pack(anchor="w", pady=(0, 12))
+        page.bind("<Configure>", self._resize_week_report_labels)
 
         self.report_weekday_total = tk.Label(
             page, text="", bg=BACKGROUND, fg=TEXT,
@@ -2318,6 +2320,18 @@ class FocusTreeApp:
             font=("Helvetica", 11, "bold"), justify="left", wraplength=650,
         )
         self.report_tree_rating.pack(anchor="w", pady=(6, 4))
+
+    def _resize_week_report_labels(self, event: tk.Event) -> None:
+        wrap = max(220, event.width - 20)
+        for label in (
+            self.report_intro_label,
+            self.report_variability,
+            self.report_goal,
+            self.report_weekend,
+            self.report_suggested_goal,
+            self.report_tree_rating,
+        ):
+            label.configure(wraplength=wrap)
 
     def _refresh_week_report(self) -> None:
         if not self._week_is_complete(self.stats_week_start):
@@ -2402,7 +2416,7 @@ class FocusTreeApp:
             self.weekly_goal_entry.set_invalid(False)
             self.weekly_goal_entry.set_value("")
             self.weekly_goal_label.configure(
-                text=f"Цель на неделю · сейчас {minutes} мин"
+                text=f"Цель на будни · сейчас {minutes} мин"
             )
             self.root.focus_set()
             self._refresh_statistics()
