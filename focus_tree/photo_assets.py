@@ -31,8 +31,8 @@ TREE_PHOTO_SOURCES = {
     },
     "pine": {
         "url": (
-            "https://upload.wikimedia.org/wikipedia/commons/thumb/c/cd/"
-            "Pine_Tree.JPG/960px-Pine_Tree.JPG"
+            "https://upload.wikimedia.org/wikipedia/commons/c/cd/"
+            "Pine_Tree.JPG"
         ),
         "title": "Pine Tree.JPG",
         "author": "Belinda",
