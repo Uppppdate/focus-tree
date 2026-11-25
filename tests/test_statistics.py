@@ -213,6 +213,7 @@ def test_existing_tree_collection_rows_receive_default_names(tmp_path) -> None:
     storage = FocusStorage(database)
 
     assert storage.tree_collection()[0]["name"] == "Дерево №1"
+    assert storage.tree_collection()[0]["species"] == "oak"
     storage.close()
 
 
@@ -248,3 +249,15 @@ def test_collected_tree_can_be_renamed_and_invalid_names_are_rejected(tmp_path) 
     assert not storage.rename_collected_tree(tree_id, "x" * 41)
     assert storage.tree_collection()[0]["name"] == "Новое имя"
     storage.close()
+
+
+
+def test_current_tree_species_survives_database_reopen(tmp_path) -> None:
+    database = tmp_path / "focus.sqlite3"
+    storage = FocusStorage(database)
+    storage.set_current_tree_species("spruce")
+    storage.close()
+
+    reopened = FocusStorage(database)
+    assert reopened.current_tree_species() == "spruce"
+    reopened.close()
