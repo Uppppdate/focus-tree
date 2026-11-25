@@ -50,13 +50,13 @@ TREE_PHOTO_SOURCES = {
     },
     "apple": {
         "url": (
-            "https://upload.wikimedia.org/wikipedia/commons/1/18/"
-            "Apple_tree_Oulu_20040828.jpg"
+            "https://upload.wikimedia.org/wikipedia/commons/b/b0/"
+            "Apple_green_tree.jpg"
         ),
-        "title": "Apple tree Oulu 20040828.jpg",
-        "author": "Estormiz",
+        "title": "Apple green tree.jpg",
+        "author": "Abhijeet Chndi",
         "license": "CC0 1.0",
-        "source": "https://commons.wikimedia.org/wiki/File:Apple_tree_Oulu_20040828.jpg",
+        "source": "https://commons.wikimedia.org/wiki/File:Apple_green_tree.jpg",
     },
     "pear": {
         "url": (
@@ -70,13 +70,13 @@ TREE_PHOTO_SOURCES = {
     },
     "cherry": {
         "url": (
-            "https://upload.wikimedia.org/wikipedia/commons/7/7f/"
-            "Wild_Cherry_tree.jpg"
+            "https://upload.wikimedia.org/wikipedia/commons/b/bc/"
+            "Cherry_fruit_on_tree.jpg"
         ),
-        "title": "Wild Cherry tree.jpg",
-        "author": "Iurieph",
+        "title": "Cherry fruit on tree.jpg",
+        "author": "Paolo Neo",
         "license": "CC0 1.0",
-        "source": "https://commons.wikimedia.org/wiki/File:Wild_Cherry_tree.jpg",
+        "source": "https://commons.wikimedia.org/wiki/File:Cherry_fruit_on_tree.jpg",
     },
 }
 
