@@ -1908,8 +1908,26 @@ class FocusTreeApp:
         )
         self.next_week_button.pack(side="right")
 
+        self.stats_tabs = tk.Frame(outer, bg=BACKGROUND)
+        self.stats_tabs.pack(fill="x", pady=(0, 10))
+        self.week_tab_button = RoundedButton(
+            self.stats_tabs, "Неделя", lambda: self._set_stats_mode("week"),
+            width=104, height=30, fill=GREEN, hover_fill=GREEN_HOVER,
+            font=("Helvetica", 9),
+        )
+        self.week_tab_button.pack(side="left", padx=(0, 6))
+        self.report_tab_button = RoundedButton(
+            self.stats_tabs, "Итоги недели", lambda: self._set_stats_mode("report"),
+            width=126, height=30, fill=GREEN_SOFT, hover_fill="#D7E4D3",
+            foreground=TEXT, outline=BORDER, font=("Helvetica", 9),
+        )
+
+        self.stats_content = tk.Frame(outer, bg=BACKGROUND)
+        self.stats_content.pack(fill="x", expand=True)
+        self.stats_mode = "week"
         panel_shell = tk.Canvas(
-            outer, height=700, bg=BACKGROUND, highlightthickness=0, bd=0
+            self.stats_content, height=700, bg=BACKGROUND,
+            highlightthickness=0, bd=0
         )
         panel_shell.pack(fill="both", expand=True)
         panel = tk.Frame(panel_shell, bg=SURFACE, padx=18, pady=16)
@@ -2051,7 +2069,185 @@ class FocusTreeApp:
         )
         self.stability_value_label.pack(side="right")
 
+        self.stats_report_page = tk.Frame(self.stats_content, bg=BACKGROUND)
+        self._build_week_report_page()
+        self.stats_report_page.pack_forget()
+        self._stats_panel_shell = panel_shell
+        self._stats_summary_frame = summary
+        summary.bind("<Configure>", self._arrange_stats_summary)
+        panel_shell.bind("<Configure>", draw_panel)
         self._refresh_statistics()
+        self._update_stats_tabs()
+        self.root.bind("<Configure>", self._resize_statistics_content, add="+")
+
+    def _arrange_stats_summary(self, _event: tk.Event | None = None) -> None:
+        # The summary is intentionally a vertical stack at every window width.
+        # Each row uses only the space needed for its label and value.
+        for frame in getattr(
+            self, "_stats_summary_rows", ()
+        ):
+            frame.pack_configure(fill="x")
+
+    def _resize_statistics_content(self, event: tk.Event) -> None:
+        if event.widget is not self.root:
+            return
+        panel = getattr(self, "_stats_panel_shell", None)
+        if panel is not None and panel.winfo_exists():
+            panel.configure(height=max(360, min(700, event.height - 230)))
+
+    def _week_is_complete(self, week_start: date) -> bool:
+        return week_start + timedelta(days=6) < date.today()
+
+    def _update_stats_tabs(self) -> None:
+        complete = self._week_is_complete(self.stats_week_start)
+        if complete:
+            if not self.report_tab_button.winfo_manager():
+                self.report_tab_button.pack(side="left")
+        else:
+            self.report_tab_button.pack_forget()
+            if self.stats_mode == "report":
+                self._set_stats_mode("week")
+        self.week_tab_button.set_state(
+            "disabled" if self.stats_mode == "week" else "normal"
+        )
+        self.report_tab_button.set_state(
+            "disabled" if self.stats_mode == "report" else "normal"
+        )
+
+    def _set_stats_mode(self, mode: str) -> None:
+        if mode == "report" and not self._week_is_complete(self.stats_week_start):
+            return
+        self.stats_mode = mode
+        if mode == "report":
+            self._stats_panel_shell.pack_forget()
+            self.stats_report_page.pack(fill="x", expand=True)
+            self._refresh_week_report()
+        else:
+            self.stats_report_page.pack_forget()
+            self._stats_panel_shell.pack(fill="both", expand=True)
+            self._refresh_statistics()
+        self._update_stats_tabs()
+        self.main_scroll_canvas.yview_moveto(0)
+        self.root.after_idle(self._update_main_scrollregion)
+
+    def _build_week_report_page(self) -> None:
+        page = self.stats_report_page
+        tk.Label(
+            page,
+            text="Итоги завершённой недели",
+            bg=BACKGROUND,
+            fg=TEXT,
+            font=("Helvetica", 18, "bold"),
+        ).pack(anchor="w", pady=(4, 3))
+        tk.Label(
+            page,
+            text="Главный результат — понедельник–пятница. Суббота и воскресенье "
+                 "добавляются как бонус и не влияют на выполнение основной цели.",
+            bg=BACKGROUND,
+            fg=MUTED,
+            font=("Helvetica", 10),
+            justify="left",
+            wraplength=650,
+        ).pack(anchor="w", pady=(0, 12))
+
+        self.report_weekday_total = tk.Label(
+            page, text="", bg=BACKGROUND, fg=TEXT,
+            font=("Helvetica", 15, "bold"), justify="left",
+        )
+        self.report_weekday_total.pack(anchor="w", pady=3)
+        self.report_weekday_average = tk.Label(
+            page, text="", bg=BACKGROUND, fg=TEXT,
+            font=("Helvetica", 11), justify="left",
+        )
+        self.report_weekday_average.pack(anchor="w", pady=3)
+        self.report_variability = tk.Label(
+            page, text="", bg=BACKGROUND, fg=TEXT,
+            font=("Helvetica", 11), justify="left",
+        )
+        self.report_variability.pack(anchor="w", pady=3)
+        self.report_goal = tk.Label(
+            page, text="", bg=BACKGROUND, fg=TEXT,
+            font=("Helvetica", 11, "bold"), justify="left",
+        )
+        self.report_goal.pack(anchor="w", pady=3)
+        self.report_weekend = tk.Label(
+            page, text="", bg=BACKGROUND, fg=GREEN,
+            font=("Helvetica", 11, "bold"), justify="left",
+        )
+        self.report_weekend.pack(anchor="w", pady=3)
+
+        annual = RoundedPanel(page, fill=GREEN_SOFT, height=112, padding=13)
+        annual.pack(fill="x", pady=(12, 8))
+        tk.Label(
+            annual.content, text="ЕСЛИ ТАК ПРОХОДИТ КАЖДАЯ НЕДЕЛЯ",
+            bg=GREEN_SOFT, fg=MUTED, font=("Helvetica", 8, "bold"),
+        ).pack(anchor="w")
+        self.report_annual = tk.Label(
+            annual.content, text="", bg=GREEN_SOFT, fg=TEXT,
+            font=("Helvetica", 13, "bold"), justify="left",
+        )
+        self.report_annual.pack(anchor="w", pady=(5, 0))
+
+        self.report_suggested_goal = tk.Label(
+            page, text="", bg=BACKGROUND, fg=TEXT,
+            font=("Helvetica", 11), justify="left", wraplength=650,
+        )
+        self.report_suggested_goal.pack(anchor="w", pady=(8, 4))
+        self.report_tree_rating = tk.Label(
+            page, text="", bg=BACKGROUND, fg=GREEN,
+            font=("Helvetica", 11, "bold"), justify="left", wraplength=650,
+        )
+        self.report_tree_rating.pack(anchor="w", pady=(6, 4))
+
+    def _refresh_week_report(self) -> None:
+        if not self._week_is_complete(self.stats_week_start):
+            return
+        report = self.storage.completed_week_report(self.stats_week_start)
+        fmt = format_short_duration
+        deviation = int(report["weekday_deviation"] or 0)
+        deviation_text = (
+            f"+{fmt(deviation)} сверх плана" if deviation >= 0
+            else f"−{fmt(abs(deviation))} до плана"
+        )
+        self.report_weekday_total.configure(
+            text=f"Фокус по будням: {fmt(int(report['weekday_total']))}"
+        )
+        self.report_weekday_average.configure(
+            text=f"Среднее за будний день: {fmt(int(report['weekday_average']))}"
+        )
+        self.report_variability.configure(
+            text=f"Среднее абсолютное отклонение: {fmt(int(report['weekday_mean_deviation']))} · "
+                 f"Стандартное отклонение: {fmt(int(report['weekday_stddev']))}"
+        )
+        self.report_goal.configure(
+            text=f"{deviation_text} · {int(report['weekday_target_percent'] or 0)}% от цели"
+        )
+        self.report_weekend.configure(
+            text=f"Бонус выходных: +{fmt(int(report['weekend_bonus']))}"
+        )
+        self.report_annual.configure(
+            text=f"{int(report['annual_seconds']) // 3600:,} часов в год · "
+                 f"{report['annual_eight_hour_days']} восьмичасовых дней · "
+                 f"{report['annual_forty_hour_weeks']} рабочих недель".replace(",", " ")
+        )
+        suggestion = report["suggested_weekly_goal"]
+        if suggestion is None:
+            suggestion_text = (
+                "Рекомендация по новой цели появится после накопления истории "
+                "нескольких завершённых недель."
+            )
+        else:
+            suggestion_text = (
+                f"Следующая ориентировочная цель на будни: {fmt(int(suggestion))}. "
+                "Она примерно на 10% выше среднего результата последних недель."
+            )
+        self.report_suggested_goal.configure(text=suggestion_text)
+        rewards = self.storage.weekly_tree_rewards(self.stats_week_start)
+        self.report_tree_rating.configure(
+            text=f"Рейтинг деревьев за неделю: {rewards['rating']} "
+                 f"(плоды: {rewards['fruit_points']} · золотые деревья: "
+                 f"+{rewards['golden_points']})"
+        )
 
     def _legend_item(self, parent: tk.Widget, color: str, label: str) -> None:
         swatch = tk.Canvas(parent, width=12, height=12, bg=SURFACE, highlightthickness=0)
@@ -2065,7 +2261,11 @@ class FocusTreeApp:
         self.show_main()
 
     def _change_stats_week(self, delta: int) -> None:
-        self.stats_week_start += timedelta(days=7 * delta)
+        candidate = self.stats_week_start + timedelta(days=7 * delta)
+        if candidate > self.storage.week_start():
+            return
+        self.stats_week_start = candidate
+        self._update_stats_tabs()
         self._refresh_statistics()
 
     def save_weekly_goal(self) -> None:
