@@ -2065,7 +2065,7 @@ class FocusTreeApp:
 
         goal_row = tk.Frame(panel, bg=SURFACE)
         goal_row.pack(fill="x")
-        current_weekly_goal = self.storage.weekly_goal_seconds() // 60
+        current_weekly_goal = self.storage.weekly_goal_seconds(self.stats_week_start) // 60
         self.weekly_goal_label = tk.Label(
             goal_row,
             text=f"Цель на будни · сейчас {current_weekly_goal} мин",
@@ -2416,7 +2416,9 @@ class FocusTreeApp:
             self.weekly_goal_entry.set_invalid(True)
             return
         try:
-            self.storage.set_weekly_goal_seconds(minutes * 60)
+            self.storage.set_weekly_goal_seconds(
+                minutes * 60, self.stats_week_start
+            )
             self.weekly_goal_entry.set_invalid(False)
             self.weekly_goal_entry.set_value("")
             self.weekly_goal_label.configure(
@@ -2443,7 +2445,7 @@ class FocusTreeApp:
         days = self.storage.weekly_stats(start)
         weekday_total = sum(int(item["focus_seconds"]) for item in days[:5])
         weekend_bonus = sum(int(item["focus_seconds"]) for item in days[5:])
-        goal = self.storage.weekly_goal_seconds()
+        goal = self.storage.weekly_goal_seconds(start)
         percent = int(weekday_total * 100 / goal) if goal else 0
 
         self.streak_value_label.configure(
