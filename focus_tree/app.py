@@ -2176,8 +2176,10 @@ class FocusTreeApp:
         self.weekly_culture_level_label.pack(anchor="w", pady=(5, 0))
         self.weekly_culture_ladder_label = tk.Label(
             panel,
-            text="Лесная шкала: 4 ч Дуб → 8 ч Сосна → 12 ч Ель → "
-                 "16 ч Яблоня → 20 ч Груша → 24 ч Вишня",
+            text="Лесная шкала: " + " → ".join(
+                f"{culture.weekly_level_hours} ч {culture.label}"
+                for culture in WEEKLY_CULTURE_LADDER
+            ),
             bg=SURFACE, fg=MUTED, font=("Helvetica", 8),
             justify="left", anchor="w", wraplength=520,
         )
@@ -2193,6 +2195,33 @@ class FocusTreeApp:
             wraplength=520, justify="left",
         )
         self.weekly_fruits_label.pack(anchor="w", pady=(2, 0))
+
+        culture_guide = tk.Frame(panel, bg=SURFACE)
+        culture_guide.pack(fill="x", pady=(12, 4))
+        tk.Label(
+            culture_guide,
+            text="КУЛЬТУРЫ И ИХ УРОЖАЙ",
+            bg=SURFACE, fg=TEXT, font=("Helvetica", 9, "bold"),
+        ).pack(anchor="w", pady=(0, 4))
+        self.culture_guide_labels: list[tk.Label] = []
+        for culture in WEEKLY_CULTURE_LADDER:
+            guide_row = tk.Label(
+                culture_guide,
+                text=f"{culture.label} · {culture.description()}",
+                bg=SURFACE, fg=MUTED, font=("Helvetica", 8),
+                justify="left", anchor="w", wraplength=520,
+            )
+            guide_row.pack(fill="x", anchor="w", pady=1)
+            self.culture_guide_labels.append(guide_row)
+
+        tk.Label(
+            culture_guide,
+            text="Порог проверяется по фокусу, накопленному за календарную неделю. "
+                 "До достижения порога плоды копятся, но очки не начисляются. "
+                 "После порога каждые следующие интервалы созревания добавляют урожай.",
+            bg=SURFACE, fg=MUTED, font=("Helvetica", 8),
+            justify="left", anchor="w", wraplength=520,
+        ).pack(fill="x", anchor="w", pady=(4, 0))
 
         tk.Label(
             panel,
