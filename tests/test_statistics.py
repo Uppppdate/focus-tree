@@ -298,6 +298,7 @@ def test_tree_turns_golden_after_forty_focus_hours_and_bonus_starts_next_week(tm
     growing = storage.create_session()
     storage.save_progress(growing, 8 * 60 * 60, "paused")
     storage.complete_session(growing, 8 * 60 * 60)
+    storage.set_current_tree_species("pine")
     tree_id = storage.collect_mature_tree("Сосна")
     assert tree_id is not None
 
