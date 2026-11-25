@@ -111,7 +111,8 @@ class FocusStorage:
                     id INTEGER PRIMARY KEY CHECK (id = 1),
                     growth_seconds INTEGER NOT NULL DEFAULT 0
                         CHECK (growth_seconds >= 0),
-                    species TEXT NOT NULL DEFAULT 'oak'
+                    species TEXT NOT NULL DEFAULT 'oak',
+                    species_locked INTEGER NOT NULL DEFAULT 0
                 )
                 """
             )
@@ -147,6 +148,11 @@ class FocusStorage:
                 self._connection.execute(
                     "ALTER TABLE tree_state "
                     "ADD COLUMN species TEXT NOT NULL DEFAULT 'oak'"
+                )
+            if "species_locked" not in tree_state_columns:
+                self._connection.execute(
+                    "ALTER TABLE tree_state "
+                    "ADD COLUMN species_locked INTEGER NOT NULL DEFAULT 0"
                 )
             collection_columns = {
                 row["name"]
@@ -200,7 +206,7 @@ class FocusStorage:
                     WHERE TRIM(COALESCE(name, '')) = ''
                     """
                 )
-                self._connection.execute("PRAGMA user_version = 7")
+                self._connection.execute("PRAGMA user_version = 8")
 
     def _get_setting(self, key: str, default: str | None = None) -> str | None:
         row = self._connection.execute(
@@ -704,8 +710,20 @@ class FocusStorage:
         selected = species if species in allowed else "oak"
         with self._connection:
             self._connection.execute(
-                "UPDATE tree_state SET species = ? WHERE id = 1",
+                "UPDATE tree_state SET species = ?, species_locked = 1 WHERE id = 1",
                 (selected,),
+            )
+
+    def current_tree_species_locked(self) -> bool:
+        row = self._connection.execute(
+            "SELECT species_locked FROM tree_state WHERE id = 1"
+        ).fetchone()
+        return bool(row["species_locked"]) if row is not None else False
+
+    def unlock_current_tree_species(self) -> None:
+        with self._connection:
+            self._connection.execute(
+                "UPDATE tree_state SET species_locked = 0 WHERE id = 1"
             )
 
     def collect_mature_tree(self, name: str = "Моё дерево") -> int | None:
@@ -732,7 +750,11 @@ class FocusStorage:
             )
             # Any extra time after maturity carries into the next tree.
             self._connection.execute(
-                "UPDATE tree_state SET growth_seconds = ? WHERE id = 1",
+                """
+                UPDATE tree_state
+                SET growth_seconds = ?, species_locked = 0
+                WHERE id = 1
+                """,
                 (max(0, growth - TREE_MATURE_SECONDS),),
             )
             return int(cursor.lastrowid)
@@ -857,7 +879,8 @@ class FocusStorage:
             self._connection.execute("DELETE FROM daily_goals")
             self._connection.execute("DELETE FROM tree_collection")
             self._connection.execute(
-                "UPDATE tree_state SET growth_seconds = 0, species = 'oak' WHERE id = 1"
+                "UPDATE tree_state SET growth_seconds = 0, species = 'oak', "
+                "species_locked = 0 WHERE id = 1"
             )
 
     def close(self) -> None:
