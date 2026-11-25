@@ -24,3 +24,11 @@ def test_unknown_species_falls_back_to_oak() -> None:
     oak = render_tree_stage(100, 120, "mature", species="oak")
     unknown = render_tree_stage(100, 120, "mature", species="unknown")
     assert oak.tobytes() == unknown.tobytes()
+
+
+
+def test_golden_tree_uses_a_distinct_warm_tint() -> None:
+    regular = render_tree_stage(120, 140, "mature", species="oak")
+    golden = render_tree_stage(120, 140, "mature", species="oak", golden=True)
+    assert regular.tobytes() != golden.tobytes()
+    assert regular.getchannel("A").tobytes() == golden.getchannel("A").tobytes()
