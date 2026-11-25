@@ -209,6 +209,7 @@ class FocusStorage:
                     PRIMARY KEY (week_start, tree_id)
                 )
                 """
+            )
             yield_columns = {
                 row["name"]
                 for row in self._connection.execute(
@@ -228,7 +229,6 @@ class FocusStorage:
                 SET rating_points = fruit_count
                 WHERE rating_points = 0 AND fruit_count > 0
                 """
-            )
             )
             with self._connection:
                 self._connection.execute(
