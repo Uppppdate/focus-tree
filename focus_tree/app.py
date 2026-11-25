@@ -1948,6 +1948,13 @@ class FocusTreeApp:
             )
 
         panel_shell.bind("<Configure>", draw_panel)
+        panel.bind(
+            "<Configure>",
+            lambda event: (
+                panel_shell.itemconfigure(panel_window, height=event.height),
+                panel_shell.configure(height=event.height + 28),
+            ),
+        )
 
         goal_row = tk.Frame(panel, bg=SURFACE)
         goal_row.pack(fill="x")
@@ -2039,8 +2046,9 @@ class FocusTreeApp:
         self.weekly_progress_label.pack(anchor="w")
 
         tk.Label(
-            panel, text="Фокус по дням", bg=SURFACE, fg=TEXT,
-            font=("Helvetica", 11, "bold"),
+            panel,
+            text="Фокус по дням · выходные считаются бонусом",
+            bg=SURFACE, fg=TEXT, font=("Helvetica", 11, "bold"),
         ).pack(anchor="w", pady=(16, 5))
         self.week_chart = tk.Canvas(
             panel, height=245, bg="#FBFCF9", highlightthickness=0, bd=0
@@ -2073,27 +2081,8 @@ class FocusTreeApp:
         self._build_week_report_page()
         self.stats_report_page.pack_forget()
         self._stats_panel_shell = panel_shell
-        self._stats_summary_frame = summary
-        summary.bind("<Configure>", self._arrange_stats_summary)
-        panel_shell.bind("<Configure>", draw_panel)
         self._refresh_statistics()
         self._update_stats_tabs()
-        self.root.bind("<Configure>", self._resize_statistics_content, add="+")
-
-    def _arrange_stats_summary(self, _event: tk.Event | None = None) -> None:
-        # The summary is intentionally a vertical stack at every window width.
-        # Each row uses only the space needed for its label and value.
-        for frame in getattr(
-            self, "_stats_summary_rows", ()
-        ):
-            frame.pack_configure(fill="x")
-
-    def _resize_statistics_content(self, event: tk.Event) -> None:
-        if event.widget is not self.root:
-            return
-        panel = getattr(self, "_stats_panel_shell", None)
-        if panel is not None and panel.winfo_exists():
-            panel.configure(height=max(360, min(700, event.height - 230)))
 
     def _week_is_complete(self, week_start: date) -> bool:
         return week_start + timedelta(days=6) < date.today()
@@ -2383,7 +2372,7 @@ class FocusTreeApp:
 
         days = self.storage.weekly_stats(self.stats_week_start)
         max_value = max(
-            [int(d["goal_seconds"]) for d in days]
+            [int(d["goal_seconds"]) for d in days[:5]]
             + [int(d["focus_seconds"]) for d in days]
             + [60]
         )
@@ -2405,20 +2394,21 @@ class FocusTreeApp:
         points: list[tuple[float, float]] = []
         for index, item in enumerate(days):
             center = left + slot * (index + 0.5)
-            goal_seconds = int(item["goal_seconds"])
+            goal_seconds = int(item["goal_seconds"]) if index < 5 else 0
             focus_seconds = int(item["focus_seconds"])
             goal_h = chart_height * goal_seconds / max_value
             focus_h = chart_height * focus_seconds / max_value
             base_y = top + chart_height
-            draw_pill(
-                canvas,
-                center - bar_width - 2,
-                base_y - goal_h,
-                center - 2,
-                base_y,
-                GREEN_SOFT,
-                "chart",
-            )
+            if goal_seconds:
+                draw_pill(
+                    canvas,
+                    center - bar_width - 2,
+                    base_y - goal_h,
+                    center - 2,
+                    base_y,
+                    GREEN_SOFT,
+                    "chart",
+                )
             draw_pill(
                 canvas,
                 center + 2,
@@ -2437,7 +2427,9 @@ class FocusTreeApp:
                 font=("Helvetica", 9, "bold" if selected == date.today() else "normal"),
             )
             focus_text = format_short_duration(focus_seconds)
-            goal_text = format_short_duration(goal_seconds)
+            goal_text = (
+                format_short_duration(goal_seconds) if index < 5 else "бонус"
+            )
             compact = f"{focus_text} / {goal_text}"
             canvas.create_text(
                 center, height - 14,
