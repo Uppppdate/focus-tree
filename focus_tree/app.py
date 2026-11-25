@@ -1275,6 +1275,7 @@ class FocusTreeApp:
         self.collection_count_label.configure(
             text=f"Собрано деревьев: {len(items)}"
         )
+        self._collection_photos = []
         if not items:
             tk.Label(
                 self.collection_items_frame,
@@ -1287,7 +1288,6 @@ class FocusTreeApp:
             ).pack(fill="x", pady=28)
             return
 
-        self._collection_photos = []
         for item in items:
             collected_at = datetime.fromisoformat(str(item["collected_at"]))
             species = str(item.get("species") or "oak")
