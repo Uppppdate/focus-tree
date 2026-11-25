@@ -2303,13 +2303,15 @@ class FocusTreeApp:
             text=f"{start.strftime('%d.%m.%Y')} — {end.strftime('%d.%m.%Y')}"
         )
         days = self.storage.weekly_stats(start)
-        total = sum(int(item["focus_seconds"]) for item in days)
+        weekday_total = sum(int(item["focus_seconds"]) for item in days[:5])
+        weekend_bonus = sum(int(item["focus_seconds"]) for item in days[5:])
         goal = self.storage.weekly_goal_seconds()
-        percent = int(total * 100 / goal) if goal else 0
+        percent = int(weekday_total * 100 / goal) if goal else 0
+
         self.streak_value_label.configure(
             text=format_streak(self.storage.current_streak())
         )
-        self.weekly_total_label.configure(text=format_short_duration(total))
+        self.weekly_total_label.configure(text=format_short_duration(weekday_total))
         live_delta = 0
         if self.session_id is not None and self.timer.is_running:
             live_delta = max(0, self.timer.elapsed_seconds() - self.session_saved_seconds)
@@ -2319,16 +2321,40 @@ class FocusTreeApp:
             )
         )
         self.weekly_progress_label.configure(
-            text=f"{format_short_duration(total)} из {format_short_duration(goal)} · {percent}%"
+            text=(
+                f"Будни: {format_short_duration(weekday_total)} из "
+                f"{format_short_duration(goal)} · {percent}%"
+                f"   |   Выходные: +{format_short_duration(weekend_bonus)} бонус"
+            )
         )
-        self.weekly_goal_ratio = min(1.0, total / goal) if goal else 0.0
+        self.weekly_goal_ratio = min(1.0, weekday_total / goal) if goal else 0.0
         self._draw_weekly_progress()
-        stability = self.storage.weekday_stability(start)
-        if stability is None:
-            self.stability_value_label.configure(text="—")
+
+        rewards = self.storage.weekly_tree_rewards(start)
+        self.weekly_rating_label.configure(
+            text=f"Рейтинг недели · {rewards['rating']} очков"
+        )
+        fruit_counts = rewards["fruit_counts"]
+        if fruit_counts:
+            fruit_text = " · ".join(
+                f"{TREE_SPECIES_LABELS.get(kind, kind)}: {count} "
+                f"{TREE_FRUIT_LABELS.get(kind, 'плодов')}"
+                for kind, count in sorted(fruit_counts.items())
+            )
         else:
-            self.stability_value_label.configure(text=f"{stability}%")
+            fruit_text = "Пока нет урожая"
+        if int(rewards["golden_points"]):
+            fruit_text += f" · Золотые деревья: +{rewards['golden_points']}"
+        self.weekly_fruits_label.configure(text=fruit_text)
+
+        stability = self.storage.weekday_stability(start)
+        self.stability_value_label.configure(
+            text="—" if stability is None else f"{stability}%"
+        )
         self._draw_week_chart()
+        self._update_stats_tabs()
+        if self.stats_mode == "report":
+            self._refresh_week_report()
 
     def _draw_weekly_progress(self) -> None:
         if not hasattr(self, "weekly_goal_progress"):
