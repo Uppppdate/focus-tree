@@ -263,3 +263,83 @@ def test_current_tree_species_survives_database_reopen(tmp_path) -> None:
     reopened = FocusStorage(database)
     assert reopened.current_tree_species() == "spruce"
     reopened.close()
+
+
+
+def test_collected_trees_produce_fruit_only_from_new_active_focus_time(tmp_path) -> None:
+    storage = FocusStorage(tmp_path / "focus.sqlite3")
+    growing = storage.create_session()
+    storage.save_progress(growing, 8 * 60 * 60, "paused")
+    storage.set_current_tree_species("apple")
+    tree_id = storage.collect_mature_tree("Яблоня")
+
+    assert tree_id is not None
+    session_id = storage.create_session()
+    storage.save_progress(session_id, 60 * 60, "active")
+    assert storage.tree_collection()[0]["weekly_fruits"] == 0
+    storage.save_progress(session_id, 2 * 60 * 60, "paused")
+
+    tree = storage.tree_collection()[0]
+    assert tree["weekly_fruits"] == 1
+    assert tree["focus_age_seconds"] == 2 * 60 * 60
+    rewards = storage.weekly_tree_rewards()
+    assert rewards["fruit_counts"] == {"apple": 1}
+    assert rewards["rating"] == 1
+    storage.close()
+
+
+def test_tree_turns_golden_after_forty_focus_hours_and_bonus_starts_next_week(tmp_path) -> None:
+    storage = FocusStorage(tmp_path / "focus.sqlite3")
+    growing = storage.create_session()
+    storage.save_progress(growing, 8 * 60 * 60, "paused")
+    tree_id = storage.collect_mature_tree("Сосна")
+    assert tree_id is not None
+
+    session_id = storage.create_session()
+    storage.save_progress(session_id, 40 * 60 * 60, "paused")
+
+    tree = storage.tree_collection()[0]
+    assert tree["is_golden"] == 1
+    assert tree["focus_age_seconds"] == 40 * 60 * 60
+    assert tree["lifetime_fruits"] == 20
+
+    current_week = storage.week_start()
+    current = storage.weekly_tree_rewards(current_week)
+    next_week = storage.weekly_tree_rewards(current_week + timedelta(days=7))
+    assert current["golden_count"] == 0
+    assert next_week["golden_count"] == 1
+    assert next_week["golden_points"] == 1
+    storage.close()
+
+
+def test_completed_week_report_counts_weekdays_and_weekend_as_bonus(tmp_path) -> None:
+    storage = FocusStorage(tmp_path / "focus.sqlite3")
+    this_week = storage.week_start()
+    previous_week = this_week - timedelta(days=7)
+    weekday_seconds = [2, 3, 4, 5, 6]
+    for offset, hours in enumerate(weekday_seconds):
+        add_day_total(storage, previous_week + timedelta(days=offset), hours * 60 * 60)
+    add_day_total(storage, previous_week + timedelta(days=5), 3 * 60 * 60)
+    add_day_total(storage, previous_week + timedelta(days=6), 2 * 60 * 60)
+    storage.set_weekly_goal_seconds(18 * 60 * 60)
+
+    report = storage.completed_week_report(previous_week)
+
+    assert report["weekday_total"] == 20 * 60 * 60
+    assert report["weekday_average"] == 4 * 60 * 60
+    assert report["weekend_bonus"] == 5 * 60 * 60
+    assert report["weekday_deviation"] == 2 * 60 * 60
+    assert report["weekday_target_percent"] == 111
+    assert report["annual_seconds"] == 20 * 60 * 60 * 52
+    storage.close()
+
+
+def test_completed_week_report_rejects_the_current_incomplete_week(tmp_path) -> None:
+    storage = FocusStorage(tmp_path / "focus.sqlite3")
+    try:
+        storage.completed_week_report(storage.week_start())
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("The current week must not have a final report")
+    storage.close()
