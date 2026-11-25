@@ -214,3 +214,37 @@ def test_existing_tree_collection_rows_receive_default_names(tmp_path) -> None:
 
     assert storage.tree_collection()[0]["name"] == "Дерево №1"
     storage.close()
+
+
+
+def test_current_tree_species_is_saved_and_copied_to_collected_tree(tmp_path) -> None:
+    storage = FocusStorage(tmp_path / "focus.sqlite3")
+    storage.set_current_tree_species("apple")
+    assert storage.current_tree_species() == "apple"
+
+    session_id = storage.create_session()
+    storage.save_progress(session_id, 8 * 60 * 60, "paused")
+    tree_id = storage.collect_mature_tree("Яблоня у дома")
+
+    assert tree_id is not None
+    item = storage.tree_collection()[0]
+    assert item["id"] == tree_id
+    assert item["species"] == "apple"
+    assert item["name"] == "Яблоня у дома"
+    assert storage.current_tree_species() == "apple"
+    storage.close()
+
+
+def test_collected_tree_can_be_renamed_and_invalid_names_are_rejected(tmp_path) -> None:
+    storage = FocusStorage(tmp_path / "focus.sqlite3")
+    session_id = storage.create_session()
+    storage.save_progress(session_id, 8 * 60 * 60, "paused")
+    tree_id = storage.collect_mature_tree("Старое имя")
+    assert tree_id is not None
+
+    assert storage.rename_collected_tree(tree_id, "  Новое   имя  ")
+    assert storage.tree_collection()[0]["name"] == "Новое имя"
+    assert not storage.rename_collected_tree(tree_id, "   ")
+    assert not storage.rename_collected_tree(tree_id, "x" * 41)
+    assert storage.tree_collection()[0]["name"] == "Новое имя"
+    storage.close()
