@@ -49,17 +49,29 @@ class TreeCulture:
             interval_text = f"{interval_minutes} мин"
         else:
             interval_hours = interval_minutes // 60
-            interval_text = f"{interval_hours} ч"
+            interval_text = f"{interval_minutes // 60} ч"
         fruit_text = (
             f"{self.fruits_per_harvest} {self.fruit_plural}"
             if self.fruits_per_harvest > 1
             else f"1 {self.fruit_singular}"
         )
+        points = self.points_per_fruit
+        last_two = points % 100
+        last_one = points % 10
+        if 11 <= last_two <= 14:
+            points_word = "очков"
+        elif last_one == 1:
+            points_word = "очко"
+        elif last_one in (2, 3, 4):
+            points_word = "очка"
+        else:
+            points_word = "очков"
         return (
             f"Уровень недели: {self.weekly_level_hours} ч · "
             f"{fruit_text} каждые {interval_text} активного фокуса · "
-            f"{self.points_per_fruit} очко за плод"
-            f"{'о' if self.points_per_fruit not in (1, 2, 3, 4) else ''}."
+            f"{points} {points_word} за плод. "
+            f"Первый урожай на уровне: {self.initial_harvest_fruits} "
+            f"{self.fruit_plural} = {self.initial_harvest_points} очков."
         )
 
 
