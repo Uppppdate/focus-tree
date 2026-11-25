@@ -238,7 +238,25 @@ class FocusStorage:
                     WHERE TRIM(COALESCE(name, '')) = ''
                     """
                 )
-                self._connection.execute("PRAGMA user_version = 10")
+                schema_version = int(
+                    self._connection.execute("PRAGMA user_version").fetchone()[0]
+                )
+                if schema_version < 11:
+                    legacy_trees = self._connection.execute(
+                        "SELECT id, species, focus_age_seconds FROM tree_collection"
+                    ).fetchall()
+                    for tree in legacy_trees:
+                        culture = TREE_CULTURES.get(
+                            str(tree["species"] or "oak"), TREE_CULTURES["oak"]
+                        )
+                        # Keep already recorded fruit totals, while carrying the
+                        # elapsed part of the next ripening interval forward.
+                        progress = int(tree["focus_age_seconds"]) % culture.fruit_interval_seconds
+                        self._connection.execute(
+                            "UPDATE tree_collection SET fruit_progress_seconds = ? WHERE id = ?",
+                            (progress, int(tree["id"])),
+                        )
+                    self._connection.execute("PRAGMA user_version = 11")
 
     def _get_setting(self, key: str, default: str | None = None) -> str | None:
         row = self._connection.execute(
@@ -618,12 +636,12 @@ class FocusStorage:
         )
 
     def _add_tree_focus_rewards(self, focus_date: date, seconds: int) -> None:
-        """Advance each collected tree only for focus seconds in this week."""
+        """Advance each collected tree's own fruit clock using active focus."""
         if seconds <= 0:
             return
         rows = self._connection.execute(
             """
-            SELECT id, species, focus_age_seconds
+            SELECT id, species, focus_age_seconds, fruit_progress_seconds
             FROM tree_collection
             WHERE is_golden = 0
             ORDER BY id
@@ -635,9 +653,16 @@ class FocusStorage:
             species = str(row["species"] or "oak")
             culture = TREE_CULTURES.get(species, TREE_CULTURES["oak"])
             age = int(row["focus_age_seconds"])
+            progress = int(row["fruit_progress_seconds"])
             applied = min(seconds, max(0, TREE_FRUIT_LIFE_SECONDS - age))
             if applied <= 0:
                 continue
+
+            new_fruits, new_points, new_progress = culture.harvest_from_progress(
+                progress, applied
+            )
+            lifetime_age = age + applied
+            becomes_golden = lifetime_age >= TREE_FRUIT_LIFE_SECONDS
 
             weekly_row = self._connection.execute(
                 """
@@ -656,21 +681,12 @@ class FocusStorage:
             previous_points = (
                 int(weekly_row["rating_points"]) if weekly_row is not None else 0
             )
-            new_week_focus = previous_week_focus + applied
-
-            previous_target_fruits, _ = culture.harvest_for_week(
-                previous_week_focus
-            )
-            target_fruits, _ = culture.harvest_for_week(new_week_focus)
-            new_fruits = max(0, target_fruits - previous_target_fruits)
-            new_points = new_fruits * culture.points_per_fruit
-            lifetime_age = age + applied
-            becomes_golden = lifetime_age >= TREE_FRUIT_LIFE_SECONDS
 
             self._connection.execute(
                 """
                 UPDATE tree_collection
                 SET focus_age_seconds = ?,
+                    fruit_progress_seconds = ?,
                     lifetime_fruits = lifetime_fruits + ?,
                     is_golden = ?,
                     golden_at = CASE WHEN ? THEN ? ELSE golden_at END
@@ -678,6 +694,7 @@ class FocusStorage:
                 """,
                 (
                     lifetime_age,
+                    new_progress,
                     new_fruits,
                     1 if becomes_golden else 0,
                     1 if becomes_golden else 0,
@@ -701,7 +718,7 @@ class FocusStorage:
                     week_key,
                     tree_id,
                     previous_fruits + new_fruits,
-                    new_week_focus,
+                    previous_week_focus + applied,
                     previous_points + new_points,
                 ),
             )
@@ -823,18 +840,13 @@ class FocusStorage:
         selected = species if species in allowed else "oak"
         with self._connection:
             self._connection.execute(
-                "UPDATE tree_state SET species = ?, species_locked = 1 WHERE id = 1",
+                "UPDATE tree_state SET species = ?, species_locked = 0 WHERE id = 1",
                 (selected,),
             )
 
     def current_tree_species_locked(self) -> bool:
-        row = self._connection.execute(
-            "SELECT species_locked, growth_seconds FROM tree_state WHERE id = 1"
-        ).fetchone()
-        return (
-            bool(row["species_locked"]) or int(row["growth_seconds"]) > 0
-            if row is not None else False
-        )
+        """The species picker stays available throughout the growing stage."""
+        return False
 
     def unlock_current_tree_species(self) -> None:
         with self._connection:
@@ -843,24 +855,12 @@ class FocusStorage:
             )
 
     def unlock_species_if_tree_unstarted(self) -> None:
-        """Allow a fresh choice after restart when the current tree has no focus."""
-        with self._connection:
-            self._connection.execute(
-                """
-                UPDATE tree_state SET species_locked = 0
-                WHERE id = 1 AND growth_seconds = 0
-                """
-            )
+        """Compatibility helper: species selection is never locked."""
+        self.unlock_current_tree_species()
 
     def lock_species_if_tree_started(self) -> None:
-        """Freeze the selected culture as soon as the next tree has focus time."""
-        with self._connection:
-            self._connection.execute(
-                """
-                UPDATE tree_state SET species_locked = 1
-                WHERE id = 1 AND growth_seconds > 0
-                """
-            )
+        """Compatibility helper retained for older callers; selection stays open."""
+        self.unlock_current_tree_species()
 
     def collect_mature_tree(self, name: str = "Моё дерево") -> int | None:
         """Collect an adult tree under its chosen name and reset its progress."""
