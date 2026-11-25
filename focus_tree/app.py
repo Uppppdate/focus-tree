@@ -1345,13 +1345,14 @@ class FocusTreeApp:
                 fg=MUTED,
                 font=("Helvetica", 9),
             ).pack(anchor="w", pady=(4, 7))
+            button_ref: dict[str, tk.Widget] = {}
             rename_button = RoundedButton(
                 details,
                 "Переименовать",
                 lambda tree_id=int(item["id"]), old_name=str(item.get("name") or ""),
-                       parent=details, title=name_label:
+                       parent=details, title=name_label, ref=button_ref:
                     self._show_tree_rename_editor(
-                        tree_id, old_name, parent, title, rename_button
+                        tree_id, old_name, parent, title, ref["button"]
                     ),
                 width=116,
                 height=27,
@@ -1361,6 +1362,7 @@ class FocusTreeApp:
                 outline=BORDER,
                 font=("Helvetica", 9),
             )
+            button_ref["button"] = rename_button
             rename_button.pack(anchor="w")
 
     def _show_tree_rename_editor(
