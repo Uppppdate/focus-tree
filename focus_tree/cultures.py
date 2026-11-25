@@ -67,10 +67,10 @@ class TreeCulture:
         else:
             points_word = "очков"
         return (
-            f"Уровень недели: {self.weekly_level_hours} ч · "
-            f"{fruit_text} каждые {interval_text} активного фокуса · "
-            f"{points} {points_word} за плод. "
-            f"Первый урожай на уровне: {self.initial_harvest_fruits} "
+            f"Первый урожай открывается после {self.weekly_level_hours} ч "
+            f"фокуса за неделю · {fruit_text} каждые {interval_text} "
+            f"активного фокуса · {points} {points_word} за плод. "
+            f"На пороге недели: {self.initial_harvest_fruits} "
             f"{self.fruit_plural} = {self.initial_harvest_points} очков."
         )
 
