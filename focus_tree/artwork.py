@@ -13,6 +13,7 @@ def render_tree_stage(
     stage: str,
     *,
     species: str = "oak",
+    golden: bool = False,
     scale: int = 4,
 ) -> Image.Image:
     """Draw an original botanical illustration for the selected tree species."""
@@ -191,4 +192,8 @@ def render_tree_stage(
                          "#6D8158", 0.8)
                     ellipse(cx+width*fx+3, tree_top+height*fy+4, 2, 2.3, "#8C3547")
 
+    if golden:
+        tint = Image.new("RGBA", image.size, (213, 169, 73, 0))
+        tint.putalpha(image.getchannel("A"))
+        image = Image.blend(image, tint, 0.58)
     return image.resize((width, height), Image.Resampling.LANCZOS)
