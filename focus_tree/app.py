@@ -1039,7 +1039,10 @@ class FocusTreeApp:
             header,
             textvariable=self.tree_species_var,
             values=tuple(TREE_SPECIES_LABELS.values()),
-            state="readonly",
+            state=(
+                "disabled" if self.storage.current_tree_species_locked()
+                else "readonly"
+            ),
             width=12,
             font=("Helvetica", 9),
         )
