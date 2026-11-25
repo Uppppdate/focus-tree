@@ -60,14 +60,13 @@ TREE_PHOTO_SOURCES = {
     },
     "pear": {
         "url": (
-            "https://upload.wikimedia.org/wikipedia/commons/thumb/1/18/"
-            "Ehrenbach%2C_pear_tree_top_with_fruit.jpg/"
-            "1280px-Ehrenbach%2C_pear_tree_top_with_fruit.jpg"
+            "https://upload.wikimedia.org/wikipedia/commons/1/14/"
+            "Ehrenbach%2C_pear_tree_with_fruits.jpg"
         ),
-        "title": "Ehrenbach, pear tree top with fruit.jpg",
+        "title": "Ehrenbach, pear tree with fruits.jpg",
         "author": "Gerda Arendt",
         "license": "CC0 1.0",
-        "source": "https://commons.wikimedia.org/wiki/File:Ehrenbach,_pear_tree_top_with_fruit.jpg",
+        "source": "https://commons.wikimedia.org/wiki/File:Ehrenbach,_pear_tree_with_fruits.jpg",
     },
     "cherry": {
         "url": (
