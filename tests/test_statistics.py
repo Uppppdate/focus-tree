@@ -91,6 +91,7 @@ def test_clear_all_focus_time_removes_history_but_keeps_goal_preferences(tmp_pat
     storage.save_progress(session_id, 90, "paused")
     storage.set_daily_goal_seconds(77 * 60)
     storage.set_weekly_goal_seconds(21 * 60 * 60)
+    storage.set_current_tree_species("cherry")
 
     storage.clear_all_focus_time()
 
@@ -99,6 +100,7 @@ def test_clear_all_focus_time_removes_history_but_keeps_goal_preferences(tmp_pat
     assert storage.get_open_session() is None
     assert storage.daily_goal_seconds() == 77 * 60
     assert storage.weekly_goal_seconds() == 21 * 60 * 60
+    assert storage.current_tree_species() == "oak"
     storage.close()
 
 
