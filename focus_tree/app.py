@@ -1455,7 +1455,7 @@ class FocusTreeApp:
             preview.pack(side="left", padx=(0, 12))
             golden = bool(item.get("is_golden"))
             artwork = self._render_cached_tree_photo(
-                species, 104, 120, golden=golden, cover=True
+                species, 104, 120, golden=golden, cover=False
             )
             if artwork is None:
                 artwork = render_tree_stage(
