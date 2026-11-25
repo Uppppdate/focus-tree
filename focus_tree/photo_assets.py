@@ -75,7 +75,7 @@ TREE_PHOTO_SOURCES = {
         ),
         "title": "Cherry fruit on tree.jpg",
         "author": "Paolo Neo",
-        "license": "CC0 1.0",
+        "license": "Public domain",
         "source": "https://commons.wikimedia.org/wiki/File:Cherry_fruit_on_tree.jpg",
     },
 }
