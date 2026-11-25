@@ -2083,61 +2083,56 @@ class FocusTreeApp:
 
         summary = tk.Frame(panel, bg=SURFACE)
         summary.pack(fill="x", pady=(17, 12))
+        self.stats_summary_inner = tk.Frame(summary, bg=SURFACE)
+        self.stats_summary_inner.pack(anchor="center")
 
-        streak_frame = RoundedPanel(summary, fill=GREEN_SOFT, height=62, padding=10)
-        streak_frame.pack(fill="x", pady=3)
+        streak_frame = RoundedPanel(
+            self.stats_summary_inner, fill=GREEN_SOFT, height=74, padding=8
+        )
+        streak_frame.pack(side="left", padx=4)
         tk.Label(
             streak_frame.content, text="ТЕКУЩАЯ СЕРИЯ",
             bg=GREEN_SOFT, fg=MUTED, font=("Helvetica", 8, "bold"),
-        ).pack(side="left", anchor="center")
+        ).pack(anchor="center", pady=(1, 3))
         self.streak_value_label = tk.Label(
             streak_frame.content, text="0 дней", bg=GREEN_SOFT, fg=TEXT,
             font=("Helvetica", 16, "bold"),
         )
-        self.streak_value_label.pack(side="right", anchor="center")
+        self.streak_value_label.pack(anchor="center")
 
-        weekly_frame = RoundedPanel(summary, fill="#F0F4ED", height=96, padding=10)
-        weekly_frame.pack(fill="x", pady=3)
-        weekly_heading = tk.Frame(weekly_frame.content, bg="#F0F4ED")
-        weekly_heading.pack(fill="x")
+        weekly_frame = RoundedPanel(
+            self.stats_summary_inner, fill="#F0F4ED", height=74, padding=8
+        )
+        weekly_frame.pack(side="left", padx=4)
         tk.Label(
-            weekly_heading, text="ФОКУС ЗА БУДНИ",
+            weekly_frame.content, text="ФОКУС ЗА БУДНИ",
             bg="#F0F4ED", fg=MUTED, font=("Helvetica", 8, "bold"),
-        ).pack(side="left")
+        ).pack(anchor="center", pady=(1, 3))
         self.weekly_total_label = tk.Label(
-            weekly_heading, text="0 мин", bg="#F0F4ED", fg=TEXT,
+            weekly_frame.content, text="0 мин", bg="#F0F4ED", fg=TEXT,
             font=("Helvetica", 16, "bold"),
         )
-        self.weekly_total_label.pack(side="right")
-        self.weekly_rating_label = tk.Label(
-            weekly_frame.content, text="Рейтинг недели · 0",
-            bg="#F0F4ED", fg=GREEN, font=("Helvetica", 10, "bold"),
-        )
-        self.weekly_rating_label.pack(anchor="w", pady=(4, 0))
-        self.weekly_fruits_label = tk.Label(
-            weekly_frame.content, text="Урожай: пока нет плодов",
-            bg="#F0F4ED", fg=MUTED, font=("Helvetica", 9),
-            wraplength=520, justify="left",
-        )
-        self.weekly_fruits_label.pack(anchor="w", pady=(2, 0))
+        self.weekly_total_label.pack(anchor="center")
 
-        lifetime_frame = RoundedPanel(summary, fill="#EAF1E8", height=62, padding=10)
-        lifetime_frame.pack(fill="x", pady=3)
+        lifetime_frame = RoundedPanel(
+            self.stats_summary_inner, fill="#EAF1E8", height=74, padding=8
+        )
+        lifetime_frame.pack(side="left", padx=4)
         tk.Label(
             lifetime_frame.content, text="ВСЕГО ФОКУСА",
             bg="#EAF1E8", fg=MUTED, font=("Helvetica", 8, "bold"),
-        ).pack(side="left", anchor="center")
-        self.clear_total_button = RoundedButton(
-            lifetime_frame.content, "Очистить", self.clear_total_focus,
-            width=88, height=24, fill="#F0F3ED", hover_fill="#E7EDE3",
-            foreground=MUTED, font=("Helvetica", 9), outline=BORDER,
-        )
-        self.clear_total_button.pack(side="right", padx=(8, 0))
+        ).pack(anchor="center", pady=(1, 3))
         self.total_focus_label = tk.Label(
             lifetime_frame.content, text="0 мин", bg="#EAF1E8", fg=TEXT,
             font=("Helvetica", 16, "bold"),
         )
-        self.total_focus_label.pack(side="right", anchor="center")
+        self.total_focus_label.pack(anchor="center")
+        self.clear_total_button = RoundedButton(
+            lifetime_frame.content, "Очистить", self.clear_total_focus,
+            width=76, height=22, fill="#F0F3ED", hover_fill="#E7EDE3",
+            foreground=MUTED, font=("Helvetica", 8), outline=BORDER,
+        )
+        self.clear_total_button.pack(anchor="center", pady=(3, 0))
 
         self.weekly_goal_progress = tk.Canvas(
             panel, height=12, bg=SURFACE, highlightthickness=0, bd=0
@@ -2147,6 +2142,17 @@ class FocusTreeApp:
             panel, text="", bg=SURFACE, fg=MUTED, font=("Helvetica", 9)
         )
         self.weekly_progress_label.pack(anchor="w")
+        self.weekly_rating_label = tk.Label(
+            panel, text="Рейтинг недели · 0",
+            bg=SURFACE, fg=GREEN, font=("Helvetica", 10, "bold"),
+        )
+        self.weekly_rating_label.pack(anchor="w", pady=(7, 0))
+        self.weekly_fruits_label = tk.Label(
+            panel, text="Урожай: пока нет плодов",
+            bg=SURFACE, fg=MUTED, font=("Helvetica", 9),
+            wraplength=520, justify="left",
+        )
+        self.weekly_fruits_label.pack(anchor="w", pady=(2, 0))
 
         tk.Label(
             panel,
@@ -2184,8 +2190,29 @@ class FocusTreeApp:
         self._build_week_report_page()
         self.stats_report_page.pack_forget()
         self._stats_panel_shell = panel_shell
+        summary.bind("<Configure>", self._resize_stats_summary)
+        self.root.after_idle(
+            lambda: self._resize_stats_summary(
+                type("SizeEvent", (), {"width": summary.winfo_width()})()
+            )
+        )
         self._refresh_statistics()
         self._update_stats_tabs()
+
+    def _resize_stats_summary(self, event: tk.Event) -> None:
+        available = max(360, event.width - 16)
+        widths = (
+            min(154, int(available * 0.29)),
+            min(194, int(available * 0.38)),
+            min(154, int(available * 0.29)),
+        )
+        for widget, width in zip(
+            self.stats_summary_inner.winfo_children(), widths
+        ):
+            widget.configure(width=width)
+        self.stats_summary_inner.configure(
+            width=sum(widths) + 24
+        )
 
     def _week_is_complete(self, week_start: date) -> bool:
         return week_start + timedelta(days=6) < date.today()
