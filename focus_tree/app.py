@@ -5,16 +5,23 @@ from __future__ import annotations
 import logging
 import math
 import os
+import queue
 import random
 import sys
+import threading
 import tkinter as tk
 import tkinter.font as tkfont
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from tkinter import messagebox, simpledialog, ttk
 
-from PIL import Image, ImageChops, ImageDraw, ImageTk
+from PIL import Image, ImageChops, ImageDraw, ImageTk, ImageOps
 
+from focus_tree.photo_assets import (
+    download_missing_tree_photos,
+    load_cached_tree_photo,
+    load_cached_tree_photos,
+)
 from focus_tree.storage import FocusStorage
 from focus_tree.artwork import render_tree_stage
 from focus_tree.tree import tree_split_depth
@@ -670,6 +677,13 @@ class FocusTreeApp:
         self._stats_window: tk.Frame | None = None
         self._collection_window: tk.Toplevel | None = None
         self._displayed_date = date.today()
+        self._tree_photo_cache_dir = data_directory() / "tree_photos"
+        self._tree_photo_assets = load_cached_tree_photos(
+            self._tree_photo_cache_dir
+        )
+        self._tree_photo_ready: queue.Queue[str] = queue.Queue()
+        self._photo_download_stop = threading.Event()
+        self._photo_download_thread: threading.Thread | None = None
 
         self._build_interface()
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
@@ -680,6 +694,7 @@ class FocusTreeApp:
         self._refresh_view()
         self._tick()
         self._schedule_checkpoint()
+        self._start_tree_photo_download()
 
     def _next_quote(self) -> tuple[str, str]:
         previous = self.storage.get_setting("last_quote_index", "")
@@ -1116,6 +1131,79 @@ class FocusTreeApp:
         self._tree_drawn_species = None
         self._refresh_tree()
 
+    def _render_cached_tree_photo(
+        self,
+        species: str,
+        width: int,
+        height: int,
+        *,
+        golden: bool = False,
+        cover: bool = False,
+    ) -> Image.Image | None:
+        source = self._tree_photo_assets.get(species)
+        if source is None:
+            return None
+        dimensions = (max(1, int(width)), max(1, int(height)))
+        source = source.convert("RGB")
+        if cover:
+            fitted = ImageOps.fit(
+                source, dimensions, method=Image.Resampling.LANCZOS,
+                centering=(0.5, 0.48),
+            )
+        else:
+            fitted = ImageOps.contain(
+                source, dimensions, method=Image.Resampling.LANCZOS
+            )
+        canvas = Image.new("RGBA", dimensions, "#F7FAF5")
+        fitted = fitted.convert("RGBA")
+        canvas.alpha_composite(
+            fitted,
+            ((dimensions[0] - fitted.width) // 2,
+             (dimensions[1] - fitted.height) // 2),
+        )
+        if golden:
+            tint = Image.new("RGBA", dimensions, (211, 164, 66, 78))
+            tint.putalpha(
+                ImageChops.multiply(tint.getchannel("A"), canvas.getchannel("A"))
+            )
+            canvas = Image.alpha_composite(canvas, tint)
+        return canvas
+
+    def _start_tree_photo_download(self) -> None:
+        if self._photo_download_thread is not None:
+            return
+        self._photo_download_thread = threading.Thread(
+            target=download_missing_tree_photos,
+            args=(
+                self._tree_photo_cache_dir,
+                self._tree_photo_ready,
+                self._photo_download_stop,
+            ),
+            name="FocusTreePhotoCache",
+            daemon=True,
+        )
+        self._photo_download_thread.start()
+
+    def _process_tree_photo_updates(self) -> None:
+        updated = False
+        while True:
+            try:
+                species = self._tree_photo_ready.get_nowait()
+            except queue.Empty:
+                break
+            photo = load_cached_tree_photo(self._tree_photo_cache_dir, species)
+            if photo is not None:
+                self._tree_photo_assets[species] = photo
+                updated = True
+                if (
+                    species == self.storage.current_tree_species()
+                    and hasattr(self, "tree_canvas")
+                ):
+                    self._draw_tree()
+        if updated and self._collection_window is not None:
+            if self._collection_window.winfo_exists():
+                self._refresh_tree_collection()
+
     def _draw_tree(self, _event: tk.Event | None = None) -> None:
         if not hasattr(self, "tree_canvas"):
             return
@@ -1128,12 +1216,19 @@ class FocusTreeApp:
             canvas, 1, 1, width - 1, height - 1, "#F7FAF5",
             "tree_background", radius=14, outline="#EDF2E9", outline_width=1,
         )
-        artwork = render_tree_stage(
-            max(180, min(width - 36, 330)),
-            max(140, height - 12),
-            getattr(self, "_tree_display_stage", "sprout"),
-            species=getattr(self, "_tree_display_species", "oak"),
+        artwork_width = max(180, min(width - 36, 330))
+        artwork_height = max(140, height - 12)
+        species = getattr(self, "_tree_display_species", "oak")
+        artwork = self._render_cached_tree_photo(
+            species, artwork_width, artwork_height
         )
+        if artwork is None:
+            artwork = render_tree_stage(
+                artwork_width,
+                artwork_height,
+                getattr(self, "_tree_display_stage", "sprout"),
+                species=species,
+            )
         self._tree_photo = ImageTk.PhotoImage(artwork, master=self.root)
         canvas.create_image(
             width / 2, height - 5, image=self._tree_photo, anchor="s"
@@ -1355,9 +1450,13 @@ class FocusTreeApp:
             )
             preview.pack(side="left", padx=(0, 12))
             golden = bool(item.get("is_golden"))
-            artwork = render_tree_stage(
-                104, 120, "mature", species=species, golden=golden
+            artwork = self._render_cached_tree_photo(
+                species, 104, 120, golden=golden, cover=True
             )
+            if artwork is None:
+                artwork = render_tree_stage(
+                    104, 120, "mature", species=species, golden=golden
+                )
             photo = ImageTk.PhotoImage(artwork, master=self.root)
             self._collection_photos.append(photo)
             preview.create_image(56, 122, image=photo, anchor="s")
@@ -1832,6 +1931,7 @@ class FocusTreeApp:
         self.finish_button.set_state("normal" if self.session_id is not None else "disabled")
 
     def _tick(self) -> None:
+        self._process_tree_photo_updates()
         self._refresh_view()
         self.root.after(250, self._tick)
 
@@ -2454,6 +2554,7 @@ class FocusTreeApp:
                 )
 
     def on_close(self) -> None:
+        self._photo_download_stop.set()
         try:
             if self.session_id is not None:
                 elapsed = self.timer.pause()
