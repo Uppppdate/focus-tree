@@ -270,6 +270,7 @@ def test_collected_trees_produce_fruit_only_from_new_active_focus_time(tmp_path)
     storage = FocusStorage(tmp_path / "focus.sqlite3")
     growing = storage.create_session()
     storage.save_progress(growing, 8 * 60 * 60, "paused")
+    storage.complete_session(growing, 8 * 60 * 60)
     storage.set_current_tree_species("apple")
     tree_id = storage.collect_mature_tree("Яблоня")
 
@@ -292,6 +293,7 @@ def test_tree_turns_golden_after_forty_focus_hours_and_bonus_starts_next_week(tm
     storage = FocusStorage(tmp_path / "focus.sqlite3")
     growing = storage.create_session()
     storage.save_progress(growing, 8 * 60 * 60, "paused")
+    storage.complete_session(growing, 8 * 60 * 60)
     tree_id = storage.collect_mature_tree("Сосна")
     assert tree_id is not None
 
