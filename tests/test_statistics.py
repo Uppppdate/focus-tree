@@ -462,8 +462,7 @@ def test_every_collected_tree_tracks_its_own_harvest_clock(tmp_path) -> None:
     apple_id = storage.collect_mature_tree("Яблоня")
     assert oak_id is not None and apple_id is not None
 
-    session = storage.create_session()
-    storage.save_progress(session, 2 * 60 * 60, "paused")
+    storage.save_progress(grow, 18 * 60 * 60, "paused")
 
     trees = {item["id"]: item for item in storage.tree_collection()}
     assert trees[oak_id]["lifetime_fruits"] == 20
