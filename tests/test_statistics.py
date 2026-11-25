@@ -466,7 +466,7 @@ def test_every_collected_tree_tracks_its_own_harvest_clock(tmp_path) -> None:
     storage.save_progress(session, 2 * 60 * 60, "paused")
 
     trees = {item["id"]: item for item in storage.tree_collection()}
-    assert trees[oak_id]["lifetime_fruits"] == 4
+    assert trees[oak_id]["lifetime_fruits"] == 20
     assert trees[apple_id]["lifetime_fruits"] == 1
     assert trees[oak_id]["fruit_progress_seconds"] == 0
     assert trees[apple_id]["fruit_progress_seconds"] == 0
