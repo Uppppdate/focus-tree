@@ -2019,7 +2019,6 @@ class FocusTreeApp:
             width=88, height=30, fill=GREEN_SOFT, hover_fill="#D7E4D3",
             foreground=TEXT, outline=BORDER, font=("Helvetica", 9),
         )
-        self.help_tab_button.pack(side="left")
 
         self.stats_content = tk.Frame(outer, bg=BACKGROUND)
         self.stats_content.pack(fill="x", expand=True)
@@ -2146,7 +2145,7 @@ class FocusTreeApp:
         self.weekly_fruits_label = tk.Label(
             panel, text="Урожай: пока нет плодов",
             bg=SURFACE, fg=MUTED, font=("Helvetica", 9),
-            wraplength=520, justify="left",
+            wraplength=380, justify="left",
         )
         self.weekly_fruits_label.pack(anchor="w", pady=(2, 0))
 
@@ -2232,6 +2231,8 @@ class FocusTreeApp:
         self.report_tab_button.set_state(
             "disabled" if self.stats_mode == "report" else "normal"
         )
+        if not self.help_tab_button.winfo_manager():
+            self.help_tab_button.pack(side="left")
         self.help_tab_button.set_state(
             "disabled" if self.stats_mode == "help" else "normal"
         )
@@ -2301,7 +2302,7 @@ class FocusTreeApp:
             tk.Label(
                 panel, text=explanation, bg=SURFACE, fg=MUTED,
                 font=("Helvetica", 9), justify="left", anchor="w",
-                wraplength=620,
+                wraplength=440,
             ).pack(fill="x", anchor="w", pady=(0, 4))
 
         tk.Label(
@@ -2318,7 +2319,7 @@ class FocusTreeApp:
             tk.Label(
                 row, text=culture.description(), bg="#F7FAF5", fg=MUTED,
                 font=("Helvetica", 9), justify="left", anchor="w",
-                wraplength=520,
+                wraplength=380,
             ).pack(side="left", fill="x", expand=True)
 
         tk.Label(
@@ -2329,7 +2330,7 @@ class FocusTreeApp:
                  "Если в коллекции несколько деревьев, каждое из них получает "
                  "одно и то же активное время фокуса.",
             bg=SURFACE, fg=MUTED, font=("Helvetica", 9),
-            justify="left", anchor="w", wraplength=620,
+            justify="left", anchor="w", wraplength=440,
         ).pack(fill="x", anchor="w", pady=(12, 0))
 
     def _build_week_report_page(self) -> None:
