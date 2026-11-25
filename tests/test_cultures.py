@@ -1,95 +1,58 @@
-from focus_tree.cultures import TREE_CULTURES, WEEKLY_CULTURE_LADDER, weekly_culture_progress
+from focus_tree.cultures import TREE_CULTURES, TREE_CULTURE_ORDER
 
 
-def test_six_cultures_have_the_requested_weekly_focus_levels() -> None:
-    assert [culture.weekly_level_hours for culture in WEEKLY_CULTURE_LADDER] == [
-        4, 8, 12, 16, 20, 24
-    ]
-    assert [culture.label for culture in WEEKLY_CULTURE_LADDER] == [
+def test_six_tree_cultures_have_their_own_harvest_intervals() -> None:
+    assert [culture.label for culture in TREE_CULTURE_ORDER] == [
         "Дуб", "Сосна", "Ель", "Яблоня", "Груша", "Вишня"
     ]
+    assert [culture.fruit_interval_seconds for culture in TREE_CULTURE_ORDER] == [
+        30 * 60,
+        60 * 60,
+        2 * 60 * 60,
+        2 * 60 * 60,
+        4 * 60 * 60,
+        16 * 60 * 60,
+    ]
 
 
-def test_each_culture_has_a_distinct_fruit_interval_and_score() -> None:
-    assert TREE_CULTURES["oak"].fruit_interval_seconds == 30 * 60
-    assert TREE_CULTURES["apple"].fruit_interval_seconds == 2 * 60 * 60
-    assert TREE_CULTURES["cherry"].fruit_interval_seconds == 16 * 60 * 60
-
-    assert TREE_CULTURES["oak"].points_per_fruit == 1
-    assert TREE_CULTURES["apple"].points_per_fruit == 20
-    assert TREE_CULTURES["cherry"].fruits_per_harvest == 13
-    assert TREE_CULTURES["cherry"].points_per_fruit == 70
-
-
-def test_harvest_payouts_grow_superlinearly_at_weekly_levels() -> None:
+def test_each_culture_yields_its_own_fruit_and_points() -> None:
     expected = {
-        "oak": (8, 8),
-        "pine": (8, 32),
-        "spruce": (6, 60),
-        "apple": (8, 160),
-        "pear": (5, 240),
+        "oak": (1, 1),
+        "pine": (1, 4),
+        "spruce": (1, 10),
+        "apple": (1, 20),
+        "pear": (1, 48),
         "cherry": (13, 910),
     }
-    for species, hours in zip(
-        ("oak", "pine", "spruce", "apple", "pear", "cherry"),
-        (4, 8, 12, 16, 20, 24),
-    ):
-        culture = TREE_CULTURES[species]
-        assert culture.harvest_for_week(hours * 60 * 60) == expected[species]
+    for species, culture in TREE_CULTURES.items():
+        fruits, points, remainder = culture.harvest_from_progress(
+            0, culture.fruit_interval_seconds
+        )
+        assert (fruits, points) == expected[species]
+        assert remainder == 0
 
 
-def test_longest_crop_beats_any_single_shorter_crop_at_the_same_24_hours() -> None:
-    cherry = TREE_CULTURES["cherry"].harvest_for_week(24 * 60 * 60)[1]
-    shorter_payouts = [
-        TREE_CULTURES[species].harvest_for_week(24 * 60 * 60)[1]
-        for species in ("oak", "pine", "spruce", "apple", "pear")
-    ]
-    # Pear is the best shorter crop at 24 hours: 6 x 48 = 288 points.
-    assert max(shorter_payouts) == 288
-    assert cherry == 910
-    assert cherry > max(shorter_payouts)
-
-
-def test_cherry_also_beats_a_20_hour_pear_plus_four_hour_oak_mix() -> None:
-    pear = TREE_CULTURES["pear"].harvest_for_week(20 * 60 * 60)[1]
-    oak = TREE_CULTURES["oak"].harvest_for_week(4 * 60 * 60)[1]
-    cherry = TREE_CULTURES["cherry"].harvest_for_week(24 * 60 * 60)[1]
-    assert pear + oak == 248
-    assert cherry > pear + oak
-
-
-def test_culture_weekly_gate_holds_early_fruit_until_target_is_reached() -> None:
+def test_progress_is_carried_until_the_next_harvest() -> None:
     apple = TREE_CULTURES["apple"]
-    assert apple.harvest_for_week(15 * 60 * 60) == (0, 0)
-    assert apple.harvest_for_week(16 * 60 * 60) == (8, 160)
+    assert apple.harvest_from_progress(0, 90 * 60) == (0, 0, 90 * 60)
+    assert apple.harvest_from_progress(90 * 60, 30 * 60) == (1, 20, 0)
 
 
-def test_weekly_culture_progress_reports_the_next_milestone() -> None:
-    progress = weekly_culture_progress(17 * 60 * 60)
-    assert progress["level"] == 4
-    assert progress["maximum"] == 6
-    assert progress["current"].species == "apple"
-    assert progress["next"].species == "pear"
-    assert progress["remaining_seconds"] == 3 * 60 * 60
+def test_long_focus_can_produce_multiple_harvests_at_once() -> None:
+    pear = TREE_CULTURES["pear"]
+    assert pear.harvest_from_progress(0, 10 * 60 * 60) == (2, 96, 2 * 60 * 60)
 
 
-def test_weekly_culture_progress_caps_at_six_levels() -> None:
-    progress = weekly_culture_progress(40 * 60 * 60)
-    assert progress["level"] == 6
-    assert progress["current"].species == "cherry"
-    assert progress["next"] is None
-    assert progress["remaining_seconds"] == 0
+def test_cherry_harvest_is_a_bunch_with_thirteen_paid_berries() -> None:
+    cherry = TREE_CULTURES["cherry"]
+    assert cherry.fruits_per_harvest == 13
+    assert cherry.points_per_fruit == 70
+    assert cherry.points_per_harvest == 910
+    assert cherry.harvest_from_progress(0, 16 * 60 * 60) == (13, 910, 0)
 
 
-
-def test_cherry_beats_one_tree_of_each_shorter_crop_combined_at_24_hours() -> None:
-    focus = 24 * 60 * 60
-    shorter_total = sum(
-        TREE_CULTURES[species].harvest_for_week(focus)[1]
-        for species in ("oak", "pine", "spruce", "apple", "pear")
-    )
-    cherry = TREE_CULTURES["cherry"].harvest_for_week(focus)[1]
-
-    assert shorter_total == 792
-    assert cherry == 910
-    assert cherry > shorter_total
+def test_help_description_explains_first_harvest_after_collection() -> None:
+    assert "каждые 30 мин активного фокуса" in TREE_CULTURES["oak"].description()
+    description = TREE_CULTURES["cherry"].description()
+    assert "13 вишен" in description
+    assert "910 очков за урожай" in description
