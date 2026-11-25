@@ -7,6 +7,8 @@ from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from statistics import pstdev
 
+from focus_tree.cultures import TREE_CULTURES
+
 
 DEFAULT_DAILY_GOAL_SECONDS = 4 * 60 * 60
 DEFAULT_WEEKLY_GOAL_SECONDS = 20 * 60 * 60
@@ -16,7 +18,6 @@ MAX_WEEKLY_GOAL_SECONDS = 7 * 24 * 60 * 60
 TREE_MATURE_SECONDS = 8 * 60 * 60
 TREE_YOUNG_SECONDS = 2 * 60 * 60
 TREE_FRUIT_LIFE_SECONDS = 40 * 60 * 60
-TREE_FRUIT_INTERVAL_SECONDS = 2 * 60 * 60
 GOLDEN_WEEKLY_POINTS = 1
 
 
@@ -203,9 +204,31 @@ class FocusStorage:
                     tree_id INTEGER NOT NULL REFERENCES tree_collection(id)
                         ON DELETE CASCADE,
                     fruit_count INTEGER NOT NULL DEFAULT 0,
+                    focus_seconds INTEGER NOT NULL DEFAULT 0,
+                    rating_points INTEGER NOT NULL DEFAULT 0,
                     PRIMARY KEY (week_start, tree_id)
                 )
                 """
+            yield_columns = {
+                row["name"]
+                for row in self._connection.execute(
+                    "PRAGMA table_info(tree_weekly_yields)"
+                ).fetchall()
+            }
+            for column in ("focus_seconds", "rating_points"):
+                if column not in yield_columns:
+                    self._connection.execute(
+                        f"ALTER TABLE tree_weekly_yields "
+                        f"ADD COLUMN {column} INTEGER NOT NULL DEFAULT 0"
+                    )
+            # Preserve points already earned by older app versions.
+            self._connection.execute(
+                """
+                UPDATE tree_weekly_yields
+                SET rating_points = fruit_count
+                WHERE rating_points = 0 AND fruit_count > 0
+                """
+            )
             )
             with self._connection:
                 self._connection.execute(
@@ -215,7 +238,7 @@ class FocusStorage:
                     WHERE TRIM(COALESCE(name, '')) = ''
                     """
                 )
-                self._connection.execute("PRAGMA user_version = 9")
+                self._connection.execute("PRAGMA user_version = 10")
 
     def _get_setting(self, key: str, default: str | None = None) -> str | None:
         row = self._connection.execute(
@@ -595,12 +618,12 @@ class FocusStorage:
         )
 
     def _add_tree_focus_rewards(self, focus_date: date, seconds: int) -> None:
-        """Advance every collected, non-golden tree only by active focus time."""
+        """Advance each collected tree only for focus seconds in this week."""
         if seconds <= 0:
             return
         rows = self._connection.execute(
             """
-            SELECT id, focus_age_seconds, fruit_progress_seconds
+            SELECT id, species, focus_age_seconds
             FROM tree_collection
             WHERE is_golden = 0
             ORDER BY id
@@ -609,53 +632,88 @@ class FocusStorage:
         week_key = self.week_start(focus_date).isoformat()
         for row in rows:
             tree_id = int(row["id"])
+            species = str(row["species"] or "oak")
+            culture = TREE_CULTURES.get(species, TREE_CULTURES["oak"])
             age = int(row["focus_age_seconds"])
-            progress = int(row["fruit_progress_seconds"])
             applied = min(seconds, max(0, TREE_FRUIT_LIFE_SECONDS - age))
             if applied <= 0:
                 continue
-            accumulated = progress + applied
-            fruits = accumulated // TREE_FRUIT_INTERVAL_SECONDS
-            new_progress = accumulated % TREE_FRUIT_INTERVAL_SECONDS
-            new_age = age + applied
-            becomes_golden = new_age >= TREE_FRUIT_LIFE_SECONDS
+
+            weekly_row = self._connection.execute(
+                """
+                SELECT focus_seconds, fruit_count, rating_points
+                FROM tree_weekly_yields
+                WHERE week_start = ? AND tree_id = ?
+                """,
+                (week_key, tree_id),
+            ).fetchone()
+            previous_week_focus = (
+                int(weekly_row["focus_seconds"]) if weekly_row is not None else 0
+            )
+            previous_fruits = (
+                int(weekly_row["fruit_count"]) if weekly_row is not None else 0
+            )
+            previous_points = (
+                int(weekly_row["rating_points"]) if weekly_row is not None else 0
+            )
+            new_week_focus = previous_week_focus + applied
+
+            previous_target_fruits, _ = culture.harvest_for_week(
+                previous_week_focus
+            )
+            target_fruits, _ = culture.harvest_for_week(new_week_focus)
+            new_fruits = max(0, target_fruits - previous_target_fruits)
+            new_points = new_fruits * culture.points_per_fruit
+            lifetime_age = age + applied
+            becomes_golden = lifetime_age >= TREE_FRUIT_LIFE_SECONDS
+
             self._connection.execute(
                 """
                 UPDATE tree_collection
                 SET focus_age_seconds = ?,
-                    fruit_progress_seconds = ?,
                     lifetime_fruits = lifetime_fruits + ?,
                     is_golden = ?,
                     golden_at = CASE WHEN ? THEN ? ELSE golden_at END
                 WHERE id = ?
                 """,
                 (
-                    new_age,
-                    new_progress,
-                    fruits,
+                    lifetime_age,
+                    new_fruits,
                     1 if becomes_golden else 0,
                     1 if becomes_golden else 0,
                     focus_date.isoformat() if becomes_golden else None,
                     tree_id,
                 ),
             )
-            if fruits:
-                self._connection.execute(
-                    """
-                    INSERT INTO tree_weekly_yields (week_start, tree_id, fruit_count)
-                    VALUES (?, ?, ?)
-                    ON CONFLICT(week_start, tree_id)
-                    DO UPDATE SET fruit_count = fruit_count + excluded.fruit_count
-                    """,
-                    (week_key, tree_id, fruits),
+            self._connection.execute(
+                """
+                INSERT INTO tree_weekly_yields (
+                    week_start, tree_id, fruit_count, focus_seconds, rating_points
                 )
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(week_start, tree_id)
+                DO UPDATE SET
+                    fruit_count = excluded.fruit_count,
+                    focus_seconds = excluded.focus_seconds,
+                    rating_points = excluded.rating_points
+                """,
+                (
+                    week_key,
+                    tree_id,
+                    previous_fruits + new_fruits,
+                    new_week_focus,
+                    previous_points + new_points,
+                ),
+            )
 
     def weekly_tree_rewards(self, week_start: date | None = None) -> dict[str, object]:
-        """Return the selected week's fruit points and passive golden-tree bonus."""
+        """Return the selected week's species-specific fruit points and golden bonus."""
         start = self.week_start(week_start)
         rows = self._connection.execute(
             """
-            SELECT c.species, SUM(y.fruit_count) AS fruit_count
+            SELECT c.species,
+                   SUM(y.fruit_count) AS fruit_count,
+                   SUM(y.rating_points) AS rating_points
             FROM tree_weekly_yields AS y
             JOIN tree_collection AS c ON c.id = y.tree_id
             WHERE y.week_start = ?
@@ -667,7 +725,12 @@ class FocusStorage:
             str(row["species"]): int(row["fruit_count"] or 0)
             for row in rows
         }
+        fruit_point_breakdown = {
+            str(row["species"]): int(row["rating_points"] or 0)
+            for row in rows
+        }
         fruit_total = sum(fruit_counts.values())
+        fruit_points = sum(fruit_point_breakdown.values())
         golden_row = self._connection.execute(
             """
             SELECT COUNT(*) AS golden_count
@@ -681,10 +744,11 @@ class FocusStorage:
         return {
             "fruit_counts": fruit_counts,
             "fruit_total": fruit_total,
-            "fruit_points": fruit_total,
+            "fruit_point_breakdown": fruit_point_breakdown,
+            "fruit_points": fruit_points,
             "golden_count": golden_count,
             "golden_points": golden_points,
-            "rating": fruit_total + golden_points,
+            "rating": fruit_points + golden_points,
         }
 
     def completed_week_report(
@@ -765,14 +829,37 @@ class FocusStorage:
 
     def current_tree_species_locked(self) -> bool:
         row = self._connection.execute(
-            "SELECT species_locked FROM tree_state WHERE id = 1"
+            "SELECT species_locked, growth_seconds FROM tree_state WHERE id = 1"
         ).fetchone()
-        return bool(row["species_locked"]) if row is not None else False
+        return (
+            bool(row["species_locked"]) or int(row["growth_seconds"]) > 0
+            if row is not None else False
+        )
 
     def unlock_current_tree_species(self) -> None:
         with self._connection:
             self._connection.execute(
                 "UPDATE tree_state SET species_locked = 0 WHERE id = 1"
+            )
+
+    def unlock_species_if_tree_unstarted(self) -> None:
+        """Allow a fresh choice after restart when the current tree has no focus."""
+        with self._connection:
+            self._connection.execute(
+                """
+                UPDATE tree_state SET species_locked = 0
+                WHERE id = 1 AND growth_seconds = 0
+                """
+            )
+
+    def lock_species_if_tree_started(self) -> None:
+        """Freeze the selected culture as soon as the next tree has focus time."""
+        with self._connection:
+            self._connection.execute(
+                """
+                UPDATE tree_state SET species_locked = 1
+                WHERE id = 1 AND growth_seconds > 0
+                """
             )
 
     def collect_mature_tree(self, name: str = "Моё дерево") -> int | None:
@@ -817,11 +904,23 @@ class FocusStorage:
                    COALESCE((
                        SELECT fruit_count FROM tree_weekly_yields
                        WHERE tree_id = tree_collection.id AND week_start = ?
-                   ), 0) AS weekly_fruits
+                   ), 0) AS weekly_fruits,
+                   COALESCE((
+                       SELECT focus_seconds FROM tree_weekly_yields
+                       WHERE tree_id = tree_collection.id AND week_start = ?
+                   ), 0) AS weekly_focus_seconds,
+                   COALESCE((
+                       SELECT rating_points FROM tree_weekly_yields
+                       WHERE tree_id = tree_collection.id AND week_start = ?
+                   ), 0) AS weekly_rating_points
             FROM tree_collection
             ORDER BY id DESC
             """,
-            (self.week_start().isoformat(),),
+            (
+                self.week_start().isoformat(),
+                self.week_start().isoformat(),
+                self.week_start().isoformat(),
+            ),
         ).fetchall()
         return [dict(row) for row in rows]
 
