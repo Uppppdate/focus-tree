@@ -1160,6 +1160,11 @@ class FocusTreeApp:
 
 
     def _build_tree_section(self) -> None:
+        self.tree_species_var = tk.StringVar(
+            value=TREE_SPECIES_LABELS.get(
+                self.storage.current_tree_species(), TREE_SPECIES_LABELS["oak"]
+            )
+        )
         parent = self._section_parent
         header = tk.Frame(parent, bg=SURFACE)
         header.pack(fill="x", pady=(0, 8))
@@ -1247,9 +1252,6 @@ class FocusTreeApp:
         self._tree_drawn_stage: str | None = None
         self._tree_drawn_depth: int | None = None
         self._tree_drawn_species: str | None = None
-        self.tree_species_var = tk.StringVar(
-            value=self.storage.current_tree_species()
-        )
 
     def _on_tree_species_selected(self, _event: tk.Event | None = None) -> None:
         selected_label = self.tree_species_var.get()
@@ -1734,7 +1736,7 @@ class FocusTreeApp:
             "текущий рост дерева и всю коллекцию деревьев? "
             "Настройки дневной и недельной целей сохранятся.",
             icon="warning",
-            parent=self._stats_window if self._stats_window is not None else self.root,
+            parent=self.root,
         )
         if not confirmed:
             return
@@ -1925,6 +1927,7 @@ class FocusTreeApp:
                 self.main_content, bg=BACKGROUND, padx=22, pady=18
             )
             self._build_statistics_page()
+            self._add_main_scroll_tag(self._stats_window)
 
         self.main_page.pack_forget()
         self._stats_window.pack(fill="x")
@@ -2156,8 +2159,7 @@ class FocusTreeApp:
             self.weekly_goal_label.configure(
                 text=f"Цель на неделю · сейчас {minutes} мин"
             )
-            if self._stats_window is not None:
-                self._stats_window.focus_set()
+            self.root.focus_set()
             self._refresh_statistics()
         except Exception as exc:
             logging.exception("Could not save weekly goal")
