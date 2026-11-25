@@ -1996,7 +1996,7 @@ class FocusTreeApp:
         )
         self.streak_value_label.pack(side="right", anchor="center")
 
-        weekly_frame = RoundedPanel(summary, fill="#F0F4ED", height=82, padding=10)
+        weekly_frame = RoundedPanel(summary, fill="#F0F4ED", height=96, padding=10)
         weekly_frame.pack(fill="x", pady=3)
         weekly_heading = tk.Frame(weekly_frame.content, bg="#F0F4ED")
         weekly_heading.pack(fill="x")
