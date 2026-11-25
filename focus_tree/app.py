@@ -2190,17 +2190,18 @@ class FocusTreeApp:
         self._build_week_report_page()
         self.stats_report_page.pack_forget()
         self._stats_panel_shell = panel_shell
+        self._stats_summary_frame = summary
         summary.bind("<Configure>", self._resize_stats_summary)
-        self.root.after_idle(
-            lambda: self._resize_stats_summary(
-                type("SizeEvent", (), {"width": summary.winfo_width()})()
-            )
-        )
+        self.root.after_idle(self._resize_stats_summary)
         self._refresh_statistics()
         self._update_stats_tabs()
 
-    def _resize_stats_summary(self, event: tk.Event) -> None:
-        available = max(360, event.width - 16)
+    def _resize_stats_summary(self, event: tk.Event | None = None) -> None:
+        available_width = (
+            event.width if event is not None
+            else self._stats_summary_frame.winfo_width()
+        )
+        available = max(360, available_width - 16)
         widths = (
             min(154, int(available * 0.29)),
             min(194, int(available * 0.38)),
