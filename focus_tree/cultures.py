@@ -128,7 +128,7 @@ TREE_CULTURES: dict[str, TreeCulture] = {
         fruit_plural="вишен",
         weekly_level_hours=24,
         fruit_interval_seconds=16 * 60 * 60,
-        points_per_fruit=24,
+        points_per_fruit=70,
         fruits_per_harvest=13,
     ),
 }
