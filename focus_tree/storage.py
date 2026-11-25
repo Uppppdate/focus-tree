@@ -38,6 +38,7 @@ class FocusStorage:
         self.recover_interrupted_session()
         # Snapshot the active day's goal before a future day can change it.
         self.daily_goal_seconds()
+        self.weekly_goal_seconds()
 
     @staticmethod
     def _now() -> datetime:
@@ -189,6 +190,14 @@ class FocusStorage:
                     )
             self._connection.execute(
                 """
+                CREATE TABLE IF NOT EXISTS weekly_goals (
+                    week_start TEXT PRIMARY KEY,
+                    goal_seconds INTEGER NOT NULL CHECK (goal_seconds > 0)
+                )
+                """
+            )
+            self._connection.execute(
+                """
                 CREATE TABLE IF NOT EXISTS tree_weekly_yields (
                     week_start TEXT NOT NULL,
                     tree_id INTEGER NOT NULL REFERENCES tree_collection(id)
@@ -206,7 +215,7 @@ class FocusStorage:
                     WHERE TRIM(COALESCE(name, '')) = ''
                     """
                 )
-                self._connection.execute("PRAGMA user_version = 8")
+                self._connection.execute("PRAGMA user_version = 9")
 
     def _get_setting(self, key: str, default: str | None = None) -> str | None:
         row = self._connection.execute(
@@ -300,7 +309,15 @@ class FocusStorage:
                 (selected_date.isoformat(), value),
             )
 
-    def weekly_goal_seconds(self) -> int:
+    def weekly_goal_seconds(self, week_start: date | None = None) -> int:
+        selected_week = self.week_start(week_start)
+        row = self._connection.execute(
+            "SELECT goal_seconds FROM weekly_goals WHERE week_start = ?",
+            (selected_week.isoformat(),),
+        ).fetchone()
+        if row is not None:
+            return int(row["goal_seconds"])
+
         raw_value = self._get_setting(
             "weekly_goal_seconds", str(DEFAULT_WEEKLY_GOAL_SECONDS)
         )
@@ -308,11 +325,42 @@ class FocusStorage:
             value = int(raw_value or DEFAULT_WEEKLY_GOAL_SECONDS)
         except ValueError:
             value = DEFAULT_WEEKLY_GOAL_SECONDS
-        return min(MAX_WEEKLY_GOAL_SECONDS, max(MIN_GOAL_SECONDS, value))
+        value = min(MAX_WEEKLY_GOAL_SECONDS, max(MIN_GOAL_SECONDS, value))
+        with self._connection:
+            self._connection.execute(
+                """
+                INSERT OR IGNORE INTO weekly_goals (week_start, goal_seconds)
+                VALUES (?, ?)
+                """,
+                (selected_week.isoformat(), value),
+            )
+        return value
 
-    def set_weekly_goal_seconds(self, seconds: int) -> None:
+    def set_weekly_goal_seconds(
+        self, seconds: int, week_start: date | None = None
+    ) -> None:
         value = min(MAX_WEEKLY_GOAL_SECONDS, max(MIN_GOAL_SECONDS, int(seconds)))
-        self.set_setting("weekly_goal_seconds", str(value))
+        selected_week = self.week_start(week_start)
+        with self._connection:
+            self._connection.execute(
+                """
+                INSERT INTO weekly_goals (week_start, goal_seconds)
+                VALUES (?, ?)
+                ON CONFLICT(week_start)
+                DO UPDATE SET goal_seconds = excluded.goal_seconds
+                """,
+                (selected_week.isoformat(), value),
+            )
+            if selected_week == self.week_start():
+                self._connection.execute(
+                    """
+                    INSERT INTO app_settings (setting_key, setting_value)
+                    VALUES ('weekly_goal_seconds', ?)
+                    ON CONFLICT(setting_key)
+                    DO UPDATE SET setting_value = excluded.setting_value
+                    """,
+                    (str(value),),
+                )
 
     def _backfill_legacy_daily_totals(self) -> None:
         """Give older sessions a best-effort daily date without losing time."""
@@ -875,6 +923,7 @@ class FocusStorage:
         with self._connection:
             self._connection.execute("DELETE FROM focus_sessions")
             self._connection.execute("DELETE FROM tree_weekly_yields")
+            self._connection.execute("DELETE FROM weekly_goals")
             self._connection.execute("DELETE FROM daily_focus_totals")
             self._connection.execute("DELETE FROM daily_goals")
             self._connection.execute("DELETE FROM tree_collection")
