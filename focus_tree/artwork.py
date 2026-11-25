@@ -268,10 +268,6 @@ def _draw_conifer(
                                 ny+needle_length*.68)],
                     "#77986D", .62,
                 )
-        if species == "pine" and index in (2, 4, 6):
-            cone_x = cx + (1 if index % 2 else -1)*span*.68
-            fruit(cone_x, y+crown_height*.06, 2.4, "#96714C", cap=True)
-
     if not young and fruit_count > 0:
         cone_positions = [
             (-.62, .44), (.56, .58), (-.38, .72), (.30, .80),
