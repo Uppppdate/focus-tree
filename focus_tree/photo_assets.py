@@ -80,6 +80,8 @@ TREE_PHOTO_SOURCES = {
     },
 }
 
+# Increment this when the selected source photographs change.
+TREE_PHOTO_CACHE_VERSION = 2
 MAX_DOWNLOAD_BYTES = 15 * 1024 * 1024
 MAX_IMAGE_SIDE = 1600
 
@@ -88,7 +90,7 @@ def photo_path(cache_dir: Path, species: str) -> Path:
     """Return the stable cached JPEG path for a supported species."""
     if species not in TREE_PHOTO_SOURCES:
         raise ValueError(f"Unknown tree species: {species}")
-    return cache_dir / f"{species}.jpg"
+    return cache_dir / f"{species}_v{TREE_PHOTO_CACHE_VERSION}.jpg"
 
 
 def load_cached_tree_photo(cache_dir: Path, species: str) -> Image.Image | None:
