@@ -686,7 +686,7 @@ class FocusTreeApp:
         choices = [index for index in range(len(QUOTES)) if str(index) != previous]
         selected = random.choice(choices or list(range(len(QUOTES))))
         self.storage.set_setting("last_quote_index", str(selected))
-        return QUOTES[selected]
+        return QUOTES[selected], "Focus Tree"
 
     def _build_interface(self) -> None:
         outer = tk.Frame(self.root, bg=BACKGROUND, padx=12, pady=10)
@@ -1955,55 +1955,61 @@ class FocusTreeApp:
 
         summary = tk.Frame(panel, bg=SURFACE)
         summary.pack(fill="x", pady=(17, 12))
-        streak_frame = RoundedPanel(summary, fill=GREEN_SOFT, height=116)
-        streak_frame.pack(side="left", fill="both", expand=True, padx=(0, 5))
-        weekly_frame = RoundedPanel(summary, fill="#F0F4ED", height=116)
-        weekly_frame.pack(side="left", fill="both", expand=True, padx=5)
-        lifetime_frame = RoundedPanel(summary, fill="#EAF1E8", height=116)
-        lifetime_frame.pack(side="left", fill="both", expand=True, padx=(5, 0))
 
+        streak_frame = RoundedPanel(summary, fill=GREEN_SOFT, height=62, padding=10)
+        streak_frame.pack(fill="x", pady=3)
         tk.Label(
             streak_frame.content, text="ТЕКУЩАЯ СЕРИЯ",
             bg=GREEN_SOFT, fg=MUTED, font=("Helvetica", 8, "bold"),
-        ).pack(anchor="w")
+        ).pack(side="left", anchor="center")
         self.streak_value_label = tk.Label(
             streak_frame.content, text="0 дней", bg=GREEN_SOFT, fg=TEXT,
-            font=("Helvetica", 18, "bold"),
+            font=("Helvetica", 16, "bold"),
         )
-        self.streak_value_label.pack(anchor="w", pady=(4, 0))
+        self.streak_value_label.pack(side="right", anchor="center")
 
+        weekly_frame = RoundedPanel(summary, fill="#F0F4ED", height=82, padding=10)
+        weekly_frame.pack(fill="x", pady=3)
+        weekly_heading = tk.Frame(weekly_frame.content, bg="#F0F4ED")
+        weekly_heading.pack(fill="x")
         tk.Label(
-            weekly_frame.content, text="ФОКУС ЗА НЕДЕЛЮ",
+            weekly_heading, text="ФОКУС ЗА БУДНИ",
             bg="#F0F4ED", fg=MUTED, font=("Helvetica", 8, "bold"),
-        ).pack(anchor="w")
+        ).pack(side="left")
         self.weekly_total_label = tk.Label(
-            weekly_frame.content, text="0 мин", bg="#F0F4ED", fg=TEXT,
-            font=("Helvetica", 18, "bold"),
+            weekly_heading, text="0 мин", bg="#F0F4ED", fg=TEXT,
+            font=("Helvetica", 16, "bold"),
         )
-        self.weekly_total_label.pack(anchor="w", pady=(4, 0))
+        self.weekly_total_label.pack(side="right")
+        self.weekly_rating_label = tk.Label(
+            weekly_frame.content, text="Рейтинг недели · 0",
+            bg="#F0F4ED", fg=GREEN, font=("Helvetica", 10, "bold"),
+        )
+        self.weekly_rating_label.pack(anchor="w", pady=(4, 0))
+        self.weekly_fruits_label = tk.Label(
+            weekly_frame.content, text="Урожай: пока нет плодов",
+            bg="#F0F4ED", fg=MUTED, font=("Helvetica", 9),
+            wraplength=520, justify="left",
+        )
+        self.weekly_fruits_label.pack(anchor="w", pady=(2, 0))
 
+        lifetime_frame = RoundedPanel(summary, fill="#EAF1E8", height=62, padding=10)
+        lifetime_frame.pack(fill="x", pady=3)
         tk.Label(
             lifetime_frame.content, text="ВСЕГО ФОКУСА",
             bg="#EAF1E8", fg=MUTED, font=("Helvetica", 8, "bold"),
-        ).pack(anchor="w")
+        ).pack(side="left", anchor="center")
+        self.clear_total_button = RoundedButton(
+            lifetime_frame.content, "Очистить", self.clear_total_focus,
+            width=88, height=24, fill="#F0F3ED", hover_fill="#E7EDE3",
+            foreground=MUTED, font=("Helvetica", 9), outline=BORDER,
+        )
+        self.clear_total_button.pack(side="right", padx=(8, 0))
         self.total_focus_label = tk.Label(
             lifetime_frame.content, text="0 мин", bg="#EAF1E8", fg=TEXT,
             font=("Helvetica", 16, "bold"),
         )
-        self.total_focus_label.pack(anchor="w", pady=(3, 0))
-        self.clear_total_button = RoundedButton(
-            lifetime_frame.content,
-            "Очистить",
-            self.clear_total_focus,
-            width=88,
-            height=24,
-            fill="#F0F3ED",
-            hover_fill="#E7EDE3",
-            foreground=MUTED,
-            font=("Helvetica", 9),
-            outline=BORDER,
-        )
-        self.clear_total_button.pack(anchor="w", pady=(4, 0))
+        self.total_focus_label.pack(side="right", anchor="center")
 
         self.weekly_goal_progress = tk.Canvas(
             panel, height=12, bg=SURFACE, highlightthickness=0, bd=0
@@ -2034,7 +2040,7 @@ class FocusTreeApp:
         ).pack(side="left", padx=(14, 0))
 
         stability_row = tk.Frame(panel, bg=SURFACE)
-        stability_row.pack(fill="x")
+        stability_row.pack(fill="x", pady=(10, 0))
         tk.Label(
             stability_row, text="Стабильность будней", bg=SURFACE, fg=TEXT,
             font=("Helvetica", 10, "bold"),
@@ -2044,15 +2050,6 @@ class FocusTreeApp:
             font=("Helvetica", 11, "bold"),
         )
         self.stability_value_label.pack(side="right")
-        self.stability_bar = tk.Canvas(
-            panel, height=10, bg=SURFACE, highlightthickness=0, bd=0
-        )
-        self.stability_bar.pack(fill="x", pady=(7, 0))
-        self.stability_note_label = tk.Label(
-            panel, text="", bg=SURFACE, fg=MUTED,
-            font=("Helvetica", 9), justify="left", wraplength=700,
-        )
-        self.stability_note_label.pack(anchor="w", pady=(7, 0))
 
         self._refresh_statistics()
 
@@ -2129,18 +2126,8 @@ class FocusTreeApp:
         stability = self.storage.weekday_stability(start)
         if stability is None:
             self.stability_value_label.configure(text="—")
-            self.stability_note_label.configure(
-                text="Оценка появится, когда в выбранной неделе пройдут хотя бы два будних дня."
-            )
-            self.stability_ratio = 0.0
         else:
             self.stability_value_label.configure(text=f"{stability}%")
-            self.stability_note_label.configure(
-                text="Чем ближе ежедневное время фокуса по будням, тем выше стабильность. "
-                     "Дни без фокуса учитываются как ноль."
-            )
-            self.stability_ratio = stability / 100
-        self._draw_stability_progress()
         self._draw_week_chart()
 
     def _draw_weekly_progress(self) -> None:
@@ -2154,18 +2141,6 @@ class FocusTreeApp:
         fill_width = width * getattr(self, "weekly_goal_ratio", 0.0)
         if fill_width > 0:
             draw_pill(self.weekly_goal_progress, 0, 0, fill_width, height, BAR_FILL)
-
-    def _draw_stability_progress(self) -> None:
-        if not hasattr(self, "stability_bar"):
-            return
-        width = max(1, self.stability_bar.winfo_width())
-        height = max(1, self.stability_bar.winfo_height())
-        self.stability_bar.delete("all")
-        self.stability_bar._pill_images = []
-        draw_pill(self.stability_bar, 0, 0, width, height, BAR_BACKGROUND)
-        fill_width = width * getattr(self, "stability_ratio", 0.0)
-        if fill_width > 0:
-            draw_pill(self.stability_bar, 0, 0, fill_width, height, BAR_FILL)
 
     def _draw_week_chart(self) -> None:
         if not hasattr(self, "week_chart") or not self.week_chart.winfo_exists():
