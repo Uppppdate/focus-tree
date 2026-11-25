@@ -30,13 +30,13 @@ TREE_PHOTO_SOURCES = {
     },
     "pine": {
         "url": (
-            "https://upload.wikimedia.org/wikipedia/commons/c/cd/"
-            "Pine_Tree.JPG"
+            "https://upload.wikimedia.org/wikipedia/commons/b/b1/"
+            "Pine_tree.jpg"
         ),
-        "title": "Pine Tree.JPG",
-        "author": "Belinda",
-        "license": "CC0 1.0",
-        "source": "https://commons.wikimedia.org/wiki/File:Pine_Tree.JPG",
+        "title": "Pine tree.jpg",
+        "author": "Magnus Rosendahl",
+        "license": "Public domain",
+        "source": "https://commons.wikimedia.org/wiki/File:Pine_tree.jpg",
     },
     "spruce": {
         "url": (
